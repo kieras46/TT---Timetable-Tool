@@ -62,14 +62,16 @@ dialog h3{margin:0 0 10px} dialog .g{display:grid;grid-template-columns:170px 1f
 #tEdit .te-r{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:7px} #tEdit .te-r .btn{padding:3px 8px}
 #tEdit #te_v{width:80px;font:600 16px var(--mono);text-align:center} #tEdit .te-q{font-weight:600;margin:4px 0 6px;border-top:1px solid var(--line);padding-top:8px}
 #tEdit .te-b{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.wp{background:#fff;border:3px solid #e65100;border-radius:3px;box-shadow:0 1px 4px #0006;cursor:move}
+.wp{background:#fff;border:2px solid #e65100;border-radius:4px;box-shadow:0 1px 4px #0006;cursor:move;font:700 11px/16px system-ui;text-align:center;color:#e65100}
+.wp.man{border-color:#6a1b9a;color:#6a1b9a;border-style:dashed}
 #map.wpmode{cursor:crosshair} #map.wpmode .leaflet-container,#map.wpmode.leaflet-container{cursor:crosshair}
+.sp-ed{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;padding:7px;background:#f4f7fb;border-radius:6px} .sp-ed input{padding:2px 5px} .sp-ed .sp_n{width:190px}
 </style>
 </head>
 <body>
 <header>
   <h1>TT <small>· Timetable Tool</small></h1>
-  <button class="btn" id="openBtn">Open timetable…</button>
+  <button class="btn" id="newBtn">New timetable…</button><button class="btn" id="openBtn">Open timetable…</button>
   <input type="file" id="fileIn" accept=".ot7,.OT7" multiple hidden>
   <select id="ttSel" aria-label="Open timetables"></select>
   <button class="btn" id="saveBtn">Save .OT7…</button>
@@ -111,6 +113,27 @@ dialog h3{margin:0 0 10px} dialog .g{display:grid;grid-template-columns:170px 1f
   <section class="view" id="v_info"><div class="info" id="info"></div></section>
 </main>
 <div id="status"></div>
+
+<dialog id="newDlg" style="max-width:640px"><h3>New timetable</h3>
+  <div class="g">
+    <label for="nt_svc">Service number</label><input type="text" id="nt_svc" placeholder="e.g. 31">
+    <label for="nt_route">Route header</label><input type="text" id="nt_route" placeholder="e.g. Walsall - Bloxwich">
+    <label for="nt_via">Via</label><input type="text" id="nt_via" placeholder="e.g. Leamore">
+    <label for="nt_days">Days of operation</label><select id="nt_days"><option value="Monday to Friday|MF|MTWHF">Monday to Friday (MF)</option><option value="Monday to Thursday|MF|MTWHF">Monday to Thursday (MF)</option><option value="Friday|FO|F">Friday only (FO)</option><option value="Saturday|SA|S">Saturday (SA)</option><option value="Sunday|SU|U">Sunday (SU)</option></select>
+    <label for="nt_ref">Reference code</label><input type="text" id="nt_ref" placeholder="e.g. H58" maxlength="4">
+    <label for="nt_comm">Commencing</label><input type="text" id="nt_comm" placeholder="dd/mm/yyyy">
+    <label for="nt_first">Outward first stop</label><input type="text" id="nt_first" list="nt_list" placeholder="type a stop name">
+    <label for="nt_last">Outward last stop</label><input type="text" id="nt_last" list="nt_list" placeholder="type a stop name">
+    <label for="nt_dep">First departure</label><input type="text" id="nt_dep" value="0600">
+    <label for="nt_veh">Vehicle type</label><input type="text" id="nt_veh" placeholder="e.g. L200">
+    <label for="nt_reg">Registration</label><input type="text" id="nt_reg" placeholder="optional">
+    <label for="nt_code">Service code</label><input type="text" id="nt_code" placeholder="optional, e.g. WBAO031">
+    <label for="nt_tpl">File layout from</label><select id="nt_tpl"></select>
+  </div>
+  <datalist id="nt_list"></datalist>
+  <p class="note" id="nt_note">TT makes both files (Outward and Inward) with one trip each. Inward runs the other way and takes the stop across the road where NaPTAN has one. Then add the stops between on the map, set the time bands and add trips with Headway trip entry.</p>
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn primary" id="nt_ok">Create</button></div>
+</dialog>
 
 <dialog id="hwDlg"><h3>Headway trip entry</h3>
   <div class="g">
@@ -278,7 +301,43 @@ const OT7 = (() => {
       else { bd.vals[next] = encTok(tt, vals[next] + vals[k - 1]); bd.vals[k - 1] = encTok(tt, 0); } });
   }
 
-  return { parse, serialize, uq, q, tMin, hhmm, tTok, num, field, setField, isTP, stopInfo, times, span, dir, bandStartMin, bandVals, isCoded, decode,
+  // a new timetable in the layout of an existing one (src): same header layout, footer, operator and stop/trip records
+  // o: { dir 'O'|'I', svc '89', daysText, daysLetters, dayCode, ref, commencing, route, via, registration, serviceCode, stops:[{name,code,e,n,atco}], first: minutes, veh }
+  function blankFrom(src, o) {
+    const tt = parse(serialize(src), src.name); const f = tt.fill, B = 13 + f; const svc3 = String(o.svc).padStart(3, '0');
+    tt.name = `${svc3}${o.dayCode}${o.dir}${o.ref}.OT7`.toUpperCase();
+    const H = tt.header; H[1] = q(o.daysText); H[2] = q(o.commencing || ''); H[5] = q(o.ref); H[6] = q(o.dayCode);
+    H[B] = '1'; H[B + 1] = '1'; H[B + 2] = '1'; H[B + 7] = q(svc3); H[B + 8] = q(o.daysLetters); H[B + 12] = q(o.svc);
+    H[B + 13] = q(o.route || ''); H[B + 15] = q(o.via || ''); H[B + 16] = q(o.registration || ''); H[B + 17] = q(o.serviceCode || '');
+    const tpT = src.stops.find(isTP) || src.stops[0], tpN = src.stops.find(x => !isTP(x)) || tpT; const n = o.stops.length;
+    tt.stops = o.stops.map((st, k) => { const r = (k === 0 || k === n - 1 ? tpT : tpN).slice();
+      r[0] = q(String(st.name).slice(0, 40)); r[11] = q(st.code || ''); r[15] = q(Math.round(st.e)); r[16] = q(Math.round(st.n)); r[27 + f] = q(st.atco || ''); return r; });
+    // one time band from 02:00, minutes between stops from the straight distance (about 20 km/h, at least 1 min)
+    const mins = o.stops.slice(1).map((st, k) => Math.max(1, Math.round(Math.hypot(st.e - o.stops[k].e, st.n - o.stops[k].n) / 333)));
+    const nm = src.bands[0].name; tt.bands = [{ name: /^"/.test(nm) ? q('0200Imported Timeset 1.') : '0200Imported Timeset 1.', vals: mins.map(m => encTok(tt, 1000 + m)) }];
+    tt.bandStarts = ['200,1']; tt.bandFlags = [src.bandFlags[0] || '1'];
+    const z = src.sets[0].vals[0]; const zero = /^"/.test(z) ? q('0') : '0'; tt.sets = [{ label: null, vals: mins.map(() => zero) }];
+    const bl = src.blocks[0] || { a: '1', b: q('0'), vals: [] }; tt.blocks = [{ a: bl.a, b: bl.b, vals: o.stops.map(() => bl.vals[0] || '0') }]; tt.tail = [];
+    // one trip to start from (the Headway trip entry copies it)
+    const st = src.trips[0]; const head = st.head.slice();
+    const blank = { bus: '""', crew: '""', crew2: '""', pub: '""', prevAt: '""', prevSvc: '""', prevTime: '""', nextAt: '""', nextSvc: '""', nextTime: '""', layBefore: '""', layAfter: '""' };
+    Object.entries(blank).forEach(([k, v]) => { head[TRIP[k]] = /^"/.test(head[TRIP[k]]) ? v : '0'; });
+    [40, 42, 44, 46].forEach(i => { head[i] = '0'; });
+    head[TRIP.svc] = q(o.svc); head[TRIP.dir] = q(o.dir === 'O' ? '1' : '2'); head[TRIP.days] = q(o.daysLetters); head[TRIP.dist] = '0'; head[TRIP.distVar] = '1';
+    if (o.veh) head[TRIP.veh] = q(o.veh);
+    const rec0 = st.times[0].map((v, i) => i ? '""' : v); const trip = { head, times: o.stops.map(() => rec0.slice()) };
+    tt.trips = [trip]; setField(trip, 'jny', String(o.dir === 'O' ? 1 : 2)); retime(tt, trip, o.first == null ? 360 : o.first);
+    return tt; }
+  // distances (km between stops): the distance set most trips use
+  function distIndex(tt) { const c = {}; tt.trips.forEach(tr => { const v = +field(tr, 'distVar') || 1; c[v] = (c[v] || 0) + 1; });
+    const best = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; const i = best ? +best[0] - 1 : 0; return i >= 0 && i < tt.sets.length ? i : 0; }
+  const sectionKm = tt => tt.sets[distIndex(tt)].vals.map(num);
+  function setDistances(tt, km) { const i = distIndex(tt), set = tt.sets[i]; const quoted = /^"/.test(set.vals[0] || '');
+    set.vals = km.map(v => quoted ? q(fmtD(v)) : fmtD(v));
+    tt.trips.forEach(tr => { const { a, z } = span(tr); if (a < 0) return; let d = 0; for (let k = a; k < z; k++) d += km[k];
+      setField(tr, 'distVar', String(i + 1)); setField(tr, 'dist', String(Math.round(d * 100) / 100)); }); }
+  function setStop(tt, k, o) { const r = tt.stops[k]; if (o.name != null) r[0] = q(String(o.name).slice(0, 40)); if (o.stage != null) r[19 + tt.fill] = q(o.stage); }
+  return { distIndex, sectionKm, setDistances, setStop, blankFrom, parse, serialize, uq, q, tMin, hhmm, tTok, num, field, setField, isTP, stopInfo, times, span, dir, bandStartMin, bandVals, isCoded, decode,
     bandIndexFor, runTimes, retime, bandTimes, bandCheck, cloneTrip, sortTrips, nextJourney, insertStop, removeStop, setTiming, TRIP };
 })();
 if (typeof module !== 'undefined') module.exports = OT7;
@@ -317,7 +376,7 @@ $('undoBtn').onclick = () => { const u = undo.pop(); if (!u) return; tts[u.i].tt
 function addText(name, text, dirty) { const tt = OT7.parse(text, name); const old = tts.findIndex(x => x.name.toUpperCase() === name.toUpperCase());
   const rec = { name, tt, dirty: !!dirty }; if (old >= 0) tts[old] = rec; else tts.push(rec); return tt; }
 async function openFiles(list) { let last = null, n = 0;
-  for (const f of list) { if (!/\.ot7$/i.test(f.name)) continue; try { last = addText(f.name, await f.text()); n++; } catch (e) { status(f.name + ': ' + e.message, true); } }
+  for (const f of list) { if (!/\.ot7$/i.test(f.name)) continue; try { const text = await f.text(); last = addText(f.name, text); n++; if (last.trips.length) store.set('template', { name: f.name, text }); } catch (e) { status(f.name + ': ' + e.message, true); } }
   if (last) { groupKey = keyOf(last); sel = null; persist(); renderAll(); status(n + ' file' + (n > 1 ? 's' : '') + ' opened.'); } }
 $('openBtn').onclick = () => $('fileIn').click();
 $('fileIn').onchange = e => { openFiles([...e.target.files]); e.target.value = ''; };
@@ -440,6 +499,34 @@ function renderTripBar() { const b = $('tripBar'); const x = sel && tts[sel.i]; 
   $('tb_del').onclick = () => { if (!confirm(`Delete ${dirName(x.tt)} trip ${t + 1} (${hhmm(sp.ts[sp.a])})?`)) return; change(i, 'delete trip', tt => { tt.trips.splice(t, 1); }); sel = null; renderGrid(); };
 }
 
+// ---------- new timetable ----------
+const stopLabel = st => `${st.name}${st.ind ? ' ' + st.ind : ''} · ${st.atco}`;
+$('newBtn').onclick = async () => { const tpl = await store.get('template'); const opts = tts.filter(x => x.tt.trips.length).map((x, i) => `<option value="o${tts.indexOf(x)}">${esc(x.name)} (open)</option>`);
+  if (tpl && !tts.some(x => x.name === tpl.name)) opts.push(`<option value="saved">${esc(tpl.name)} (last opened)</option>`);
+  if (!opts.length) return status('Open any .OT7 timetable from your garage first: TT copies its file layout (operator, depot, footnotes) for the new one.', true);
+  $('nt_tpl').innerHTML = opts.join('');
+  if (!nap.length) $('nt_note').textContent = 'No bus stops loaded yet: go to Map & stops and zoom in on the area (or import a NaPTAN CSV), then come back.';
+  $('nt_list').innerHTML = nap.filter(st => st.atco).map(st => `<option value="${esc(stopLabel(st))}">`).join('');
+  if (!$('nt_comm').value) { const d = new Date(), p = v => String(v).padStart(2, '0'); $('nt_comm').value = `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`; }
+  $('newDlg').showModal(); };
+const findStop = v => { const a = String(v).split(' · ').pop().trim(); return nap.find(st => st.atco === a); };
+// the stop across the road: same common name, close by, not the same stop
+const opposite = st => { let best = null, bd = 250; for (const o of nap) { if (o.atco === st.atco || !o.atco || o.name !== st.name) continue; const d = Math.hypot(o.e - st.e, o.n - st.n); if (d < bd) { bd = d; best = o; } } return best || st; };
+$('nt_ok').onclick = async () => { const v = id => $(id).value.trim(); const svc = v('nt_svc').replace(/^0+/, ''), ref = v('nt_ref').toUpperCase();
+  if (!svc || !ref) return status('Write the service number and the reference code.', true);
+  const A = findStop(v('nt_first')), Z = findStop(v('nt_last')); if (!A || !Z) return status('Choose the first and last stop from the list (type part of the name).', true);
+  const dep = v('nt_dep').replace(':', ''); if (!/^\d{3,4}$/.test(dep)) return status('Write the first departure as hhmm.', true);
+  let src; const tv = $('nt_tpl').value; if (tv === 'saved') { const t = await store.get('template'); src = OT7.parse(t.text, t.name); } else src = tts[+tv.slice(1)].tt;
+  const [daysText, dayCode, daysLetters] = $('nt_days').value.split('|');
+  const base = { svc, daysText, dayCode, daysLetters, ref, commencing: v('nt_comm'), route: v('nt_route'), via: v('nt_via'), registration: v('nt_reg'), serviceCode: v('nt_code'), veh: v('nt_veh'), first: tMin(dep.padStart(4, '0')) };
+  const S = st => ({ name: st.name, code: st.code || (st.atco.length > 8 ? st.atco.slice(3, 11) : st.atco), e: st.e, n: st.n, atco: st.atco });
+  const route = v('nt_route').split(/\s+-\s+/); const back = route.length === 2 ? route[1] + ' - ' + route[0] : v('nt_route');
+  const made = [OT7.blankFrom(src, { ...base, dir: 'O', stops: [S(A), S(Z)] }), OT7.blankFrom(src, { ...base, dir: 'I', route: back, stops: [S(opposite(Z)), S(opposite(A))] })];
+  if (made.some(t => tts.some(x => x.name.toUpperCase() === t.name)) && !confirm(made.map(t => t.name).join(' and ') + ' are open already. Replace them?')) return;
+  made.forEach(t => { const old = tts.findIndex(x => x.name.toUpperCase() === t.name); const rec = { name: t.name, tt: t, dirty: true }; if (old >= 0) tts[old] = rec; else tts.push(rec); });
+  groupKey = keyOf(made[0]); sel = null; persist(); $('newDlg').close();
+  document.querySelector('.tabs button[data-v=map]').click(); status(`${made[0].name} and ${made[1].name} made. Add the stops between on the map, then set the time bands and add trips.`); };
+
 // ---------- headway trip entry ----------
 $('hwBtn').onclick = () => { const g = group(); if (!g.length) return; const i = sel ? sel.i : g[0].i; $('hw_dir').value = String(i); fillHwTpl(); $('hwDlg').showModal(); };
 const fillHwTpl = () => { const x = tts[+$('hw_dir').value]; $('hw_tpl').innerHTML = x.tt.trips.map((tr, t) => { const s = OT7.span(tr); return `<option value="${t}">${t + 1} · ${hhmm(s.ts[s.a])} · journey ${esc(OT7.field(tr, 'jny'))} · ${esc(OT7.field(tr, 'veh'))}</option>`; }).join('');
@@ -542,13 +629,15 @@ let fitKey = '';
 function renderMap() { const x = mapTT(); const list = $('stopList');
   if (!window.L) { list.innerHTML = '<p class="note" style="padding:10px">The map needs the internet (OpenStreetMap). Open TT from GitHub Pages or the installed app.</p>'; return; }
   ensureMap(); routeLayer.clearLayers(); if (!x) { list.innerHTML = '<p class="note" style="padding:10px">Open a timetable first.</p>'; return; }
-  const tt = x.tt, pts = routePts(tt), n = pts.length;
-  list.innerHTML = `<table><tbody>${pts.map((p, k) => `<tr class="${p.tp ? 'tp' : ''}" data-k="${k}"><td>${k + 1}</td><td>${esc(p.name)}<br><span class="note">${esc(p.atco)} · stage ${esc(p.stage)}</span></td>
+  const tt = x.tt, pts = routePts(tt), n = pts.length; const km = OT7.sectionKm(tt); let cum = 0; const cumKm = pts.map((p, k) => { const c = cum; cum += km[k] || 0; return c; });
+  list.innerHTML = `<table><tbody>${pts.map((p, k) => `<tr class="${p.tp ? 'tp' : ''}" data-k="${k}"><td>${k + 1}</td><td>${esc(p.name)}<br><span class="note">${esc(p.atco)} · stage ${esc(p.stage)} · ${cumKm[k].toFixed(2)} km</span></td>
     <td><label title="Timing point"><input type="checkbox" data-tp="${k}" ${p.tp ? 'checked' : ''}> TP</label></td><td>${k && k < n - 1 ? `<button class="x" data-rm="${k}" title="Remove from route" aria-label="Remove ${esc(p.name)}">×</button>` : ''}</td></tr>`).join('')}</tbody></table>
-    <p class="note" style="padding:6px">${n} stops. Click a grey NaPTAN stop on the map to add it to the route.</p>`;
+    <p class="note" style="padding:6px"><b>${n} stops · ${cum.toFixed(2)} km</b> (distance set ${OT7.distIndex(tt) + 1}). Click a stop to change its name or stage. <button class="btn" id="kmBtn">Measure km by road</button></p>`;
+  $('kmBtn').onclick = () => measureKm(x);
   const line = pts.map(p => p.ll); const path = wpPath(tt, pts);
   const drawLine = ll => L.polyline(ll, { color: OT7.dir(tt) === 'O' ? '#0d5aa7' : '#8e24aa', weight: 4, opacity: .75 }).addTo(routeLayer);
-  if ($('roadLine').checked) roadLine(path).then(ll => { { const m = mapTT(); if (m && m.tt === x.tt) drawLine(ll || path); } }); else drawLine(path);
+  if ($('roadLine').checked) Promise.all(pieces(tt, pts).map(pc => pc.manual ? pc.pts : roadLine(pc.pts).then(r => r || pc.pts))).then(parts => { const m = mapTT(); if (m && m.tt === x.tt) drawLine([].concat(...parts)); });
+  else drawLine(path);
   drawWaypoints(x, pts);
   pts.forEach((p, k) => { const m = L.circleMarker(p.ll, { radius: p.tp ? 8 : 5, color: '#fff', weight: 2, fillColor: k === 0 || k === n - 1 ? '#1e7d3a' : p.tp ? '#e65100' : '#0d5aa7', fillOpacity: 1, bubblingMouseEvents: false }).addTo(routeLayer);
     m.bindTooltip(`${k + 1}. ${p.name}`); m.bindPopup(() => stopPopup(x, k)); p.marker = m; });
@@ -559,12 +648,36 @@ function renderMap() { const x = mapTT(); const list = $('stopList');
     const tr = e.target.closest('tr[data-k]'); if (tr) { const p = pts[+tr.dataset.k]; map.setView(p.ll, Math.max(map.getZoom(), 16)); p.marker.openPopup(); } };
   drawNap(); }
 function stopPopup(x, k) { const tt = x.tt, p = OT7.stopInfo(tt, tt.stops[k]), n = tt.stops.length; const d = document.createElement('div');
-  d.innerHTML = `<b>${k + 1}. ${esc(p.name)}</b><br>${esc(p.atco)} · code ${esc(p.code)} · stage ${esc(p.stage)}<br>${p.tp ? 'Timing point' : 'Not a timing point'}<br>
+  const km = OT7.sectionKm(tt); const at = km.slice(0, k).reduce((a, v) => a + v, 0);
+  d.innerHTML = `<b>${k + 1}. ${esc(p.name)}</b><br>${esc(p.atco)} · code ${esc(p.code)} · ${at.toFixed(2)} km from the start<br>${p.tp ? 'Timing point' : 'Not a timing point'}
+    <div class="sp-ed"><label>Name <input class="sp_n" value="${esc(p.name)}" maxlength="40"></label><label>Stage <input class="sp_s" value="${esc(p.stage)}" style="width:60px"></label>
+    ${k < n - 1 ? '<label class="sp_l"><input type="checkbox" class="sp_f"> also the next stops with stage ' + esc(p.stage) + '</label>' : ''}<button class="btn primary" data-a="save">Save</button></div>
+    ${k < n - 1 ? `<label><input type="checkbox" data-a="man" ${isManual(tt, secKey(routePts(tt), k)) ? 'checked' : ''}> Straight line to the next stop (bus-only road)</label><br>` : ''}
     <button class="btn" data-a="tp">${p.tp ? 'Not a timing point' : 'Make timing point'}</button> ${k && k < n - 1 ? '<button class="btn danger" data-a="rm">Remove from route</button>' : ''}`;
-  d.onclick = e => { const a = e.target.dataset.a; if (a === 'tp') change(x.i, 'timing point', t => OT7.setTiming(t, k, !p.tp));
-    if (a === 'rm') change(x.i, 'remove stop', t => OT7.removeStop(t, k)); };
+  d.onclick = e => { const a = e.target.dataset.a; if (a === 'man') { setManual(tt, secKey(routePts(tt), k), e.target.checked); map.closePopup(); return renderMap(); }
+    if (a === 'tp') change(x.i, 'timing point', t => OT7.setTiming(t, k, !p.tp));
+    if (a === 'rm') change(x.i, 'remove stop', t => OT7.removeStop(t, k));
+    if (a === 'save') { const name = d.querySelector('.sp_n').value.trim(), stage = d.querySelector('.sp_s').value.trim(), fw = d.querySelector('.sp_f');
+      if (!name) return status('The stop needs a name.', true);
+      change(x.i, 'stop name / stage', t => { OT7.setStop(t, k, { name, stage });
+        if (fw && fw.checked) for (let j = k + 1; j < t.stops.length && OT7.stopInfo(t, t.stops[j]).stage === p.stage; j++) OT7.setStop(t, j, { stage }); });
+      map.closePopup(); status(`${name}: stage ${stage}.`); } };
   return d; }
 $('mapDir').onchange = () => { fitKey = ''; renderMap(); }; $('roadLine').onchange = renderMap;
+
+// ---------- route length: road distance between stops (OSRM, through the waypoints) ----------
+async function measureKm(x) { const tt = x.tt, pts = routePts(tt); const w = wpOf(tt); const seq = [], owner = [];
+  pts.forEach((p, k) => { seq.push(p.ll); owner.push(k); if (k < pts.length - 1) (w[secKey(pts, k)] || []).forEach(ll => { seq.push(ll); owner.push(k); }); });
+  const km = new Array(pts.length - 1).fill(0); status('Measuring the route by road…');
+  try { for (let i = 0; i < seq.length - 1; i += 24) { const part = seq.slice(i, i + 25);
+      const r = await fetch('https://router.project-osrm.org/route/v1/driving/' + part.map(p => p[1].toFixed(6) + ',' + p[0].toFixed(6)).join(';') + '?overview=false');
+      const j = await r.json(); if (!j.routes || !j.routes[0]) throw new Error('no route');
+      j.routes[0].legs.forEach((leg, l) => { km[owner[i + l]] += leg.distance / 1000; }); } }
+  catch (e) { return status('Could not measure by road (OSRM did not answer). Try again in a minute.', true); }
+  for (let k = 0; k < pts.length - 1; k++) { const sk = secKey(pts, k); if (!isManual(tt, sk)) continue; const sq = [pts[k].ll, ...(w[sk] || []), pts[k + 1].ll]; let m = 0; for (let i = 1; i < sq.length; i++) m += metres(sq[i - 1], sq[i]); km[k] = m / 1000; }
+  const old = OT7.sectionKm(tt).reduce((a, v) => a + v, 0), now = km.reduce((a, v) => a + v, 0);
+  if (!confirm(`${dirName(tt)} route by road: ${now.toFixed(2)} km (now in the file: ${old.toFixed(2)} km).\n\nWrite these distances between stops into the timetable (distance set ${OT7.distIndex(tt) + 1}) and update the distance of every trip?`)) return status(`Measured ${now.toFixed(2)} km; not saved.`);
+  change(x.i, 'distances', t => OT7.setDistances(t, km.map(v => Math.round(v * 100) / 100))); status(`Distances saved: ${now.toFixed(2)} km. Use waypoints where the road line goes the wrong way, then measure again.`); }
 
 // ---------- waypoints: points the route line must pass between two stops (kept in this browser, not in the .OT7) ----------
 let wps = {}, wpMode = false;
@@ -572,6 +685,14 @@ const wpKey = tt => keyOf(tt) + ' | ' + OT7.dir(tt);
 const secKey = (pts, k) => (pts[k].atco || 'n' + pts[k].name) + '>' + (pts[k + 1].atco || 'n' + pts[k + 1].name);
 const wpOf = tt => wps[wpKey(tt)] || (wps[wpKey(tt)] = {});
 const saveWps = () => store.set('wps', wps);
+const isManual = (tt, sk) => { const w = wpOf(tt); return !!(w._m && w._m[sk]); };
+function setManual(tt, sk, on) { const w = wpOf(tt); w._m = w._m || {}; if (on) w._m[sk] = 1; else delete w._m[sk]; saveWps(); }
+// the route split into pieces: sections drawn by hand (straight lines through the waypoints) and sections that follow the roads
+function pieces(tt, pts) { const w = wpOf(tt); const out = [];
+  for (let k = 0; k < pts.length - 1; k++) { const sk = secKey(pts, k), seq = [pts[k].ll, ...(w[sk] || []), pts[k + 1].ll], manual = isManual(tt, sk);
+    const last = out[out.length - 1]; if (last && !last.manual && !manual) last.pts.push(...seq.slice(1)); else out.push({ manual, pts: seq }); }
+  return out; }
+const metres = (a, b) => { const r = Math.PI / 180, x = (b[1] - a[1]) * r * Math.cos((a[0] + b[0]) / 2 * r), y = (b[0] - a[0]) * r; return Math.hypot(x, y) * 6371000; };
 function wpPath(tt, pts) { const w = wpOf(tt); const out = []; pts.forEach((p, k) => { out.push(p.ll); if (k < pts.length - 1) (w[secKey(pts, k)] || []).forEach(ll => out.push(ll)); }); return out; }
 function addWaypoint(ll) { const x = mapTT(); if (!x) return; const tt = x.tt, pts = routePts(tt), w = wpOf(tt); const P = [ll.lat, ll.lng];
   const c = Math.cos(ll.lat * Math.PI / 180), d = (a, b) => Math.hypot((a[0] - b[0]), (a[1] - b[1]) * c);
@@ -580,9 +701,12 @@ function addWaypoint(ll) { const x = mapTT(); if (!x) return; const tt = x.tt, p
   if (!best) return; (w[best.sk] = w[best.sk] || []).splice(best.j, 0, P); saveWps(); renderMap(); status('Waypoint added. Drag it to move it; click it to remove it.'); }
 function drawWaypoints(x, pts) { const w = wpOf(x.tt); let n = 0;
   for (let k = 0; k < pts.length - 1; k++) { const sk = secKey(pts, k); (w[sk] || []).forEach((ll, j) => { n++;
-    const m = L.marker(ll, { draggable: true, icon: L.divIcon({ className: 'wp', iconSize: [14, 14] }), title: `Waypoint between ${pts[k].name} and ${pts[k + 1].name}` }).addTo(routeLayer);
+    const man = isManual(x.tt, sk);
+    const m = L.marker(ll, { draggable: true, icon: L.divIcon({ className: 'wp' + (man ? ' man' : ''), html: String(n), iconSize: [20, 20] }), title: `Waypoint ${n} between ${pts[k].name} and ${pts[k + 1].name}` }).addTo(routeLayer);
     m.on('dragend', () => { const p = m.getLatLng(); w[sk][j] = [p.lat, p.lng]; saveWps(); renderMap(); });
-    m.bindPopup(() => { const d = document.createElement('div'); d.innerHTML = `<b>Waypoint</b><br>between ${esc(pts[k].name)} and ${esc(pts[k + 1].name)}<br><button class="btn danger">Remove waypoint</button>`;
+    m.bindPopup(() => { const d = document.createElement('div'); d.innerHTML = `<b>Waypoint ${n}</b><br>between ${esc(pts[k].name)} and ${esc(pts[k + 1].name)}<br>
+        <label><input type="checkbox" class="wp_m" ${man ? 'checked' : ''}> Straight lines on this section (bus-only road, bus gate)</label><br><button class="btn danger">Remove waypoint</button>`;
+      d.querySelector('.wp_m').onchange = e => { setManual(x.tt, sk, e.target.checked); map.closePopup(); renderMap(); };
       d.querySelector('button').onclick = () => { w[sk].splice(j, 1); if (!w[sk].length) delete w[sk]; saveWps(); map.closePopup(); renderMap(); }; return d; }); }); }
   $('wpClear').disabled = !n; $('wpClear').textContent = n ? `Clear waypoints (${n})` : 'Clear waypoints'; }
 $('wpBtn').onclick = () => { wpMode = !wpMode; $('wpBtn').classList.toggle('primary', wpMode); $('wpBtn').textContent = wpMode ? 'Adding waypoints: click the map (click here to stop)' : 'Add waypoints';
