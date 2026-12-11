@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TT · Timetable Tool</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light;--bg:#eef2f7;--panel:#fff;--ink:#14213a;--muted:#5b6b82;--line:#d5dde8;--blue:#0d5aa7;--blue2:#e3eefb;--tp:#fff6d6;--sel:#ffe9a8;--red:#c62828;--green:#1e7d3a;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;height:100vh;display:flex;flex-direction:column}
+header{background:var(--blue);color:#fff;display:flex;align-items:center;gap:10px;padding:8px 14px;flex-wrap:wrap}
+header h1{font-size:17px;margin:0 10px 0 0;font-weight:700;letter-spacing:.2px}
+header h1 small{font-weight:400;opacity:.8}
+.btn{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:6px;padding:5px 11px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--blue)} .btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)} header .btn{border-color:#ffffff55}
+.btn.danger{color:var(--red)} .btn:disabled{opacity:.45;cursor:default}
+select,input[type=text],input[type=number]{font:inherit;border:1px solid var(--line);border-radius:6px;padding:4px 7px;background:#fff;color:var(--ink)}
+.tabs{display:flex;gap:2px;background:var(--bg);padding:6px 14px 0}
+.tabs button{font:inherit;border:1px solid var(--line);border-bottom:0;background:#dfe6ef;border-radius:7px 7px 0 0;padding:6px 14px;cursor:pointer;color:var(--muted)}
+.tabs button.on{background:var(--panel);color:var(--ink);font-weight:600}
+main{flex:1;min-height:0;background:var(--panel);margin:0 14px 10px;border:1px solid var(--line);border-radius:0 8px 8px 8px;display:flex;flex-direction:column}
+.view{flex:1;min-height:0;display:none;flex-direction:column} .view.on{display:flex}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);background:#fafcfe}
+.bar label{display:flex;gap:5px;align-items:center;color:var(--muted)} .bar .sp{flex:1}
+.note{color:var(--muted);font-size:12.5px}
+.empty{margin:auto;text-align:center;color:var(--muted);max-width:520px;padding:30px}
+.empty h2{color:var(--ink);font-size:18px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:26px;margin-top:14px}
+.drop.over{border-color:var(--blue);background:var(--blue2)}
+.gridwrap{flex:1;overflow:auto;position:relative}
+table.tt{border-collapse:separate;border-spacing:0;font-size:12.5px;margin-bottom:14px}
+table.tt th,table.tt td{border-right:1px solid #e6ebf2;border-bottom:1px solid #e6ebf2;padding:2px 6px;white-space:nowrap;text-align:right;font-family:var(--mono)}
+table.tt th.sn,table.tt td.sn{position:sticky;left:0;background:#f4f7fb;text-align:left;font-family:inherit;z-index:2;min-width:230px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+table.tt tr.dirh th{background:var(--blue);color:#fff;text-align:left;font-family:inherit;position:sticky;left:0}
+table.tt tr.hd td{background:#eef4fc;color:#244a78} table.tt tr.hd td.sn{background:#e4edf8;color:#244a78}
+table.tt tr.tp td{background:var(--tp);font-weight:600} table.tt tr.tp td.sn{background:#fbefc4}
+table.tt td.sel{background:var(--sel)!important} table.tt th.trip{cursor:pointer;background:#f4f7fb;font-family:inherit}
+table.tt th.trip.sel{background:var(--sel)} table.tt td.t{cursor:pointer} table.tt td.t:hover{outline:1px solid var(--blue)}
+table.tt td.off{color:#c7d0dc} table.tt td.am{font-weight:800;color:#b3001b}
+table.tt input{width:52px;font:inherit;padding:0 2px;text-align:right}
+.tripbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line);background:#fff8e1}
+.tripbar input{width:70px} .tripbar b{margin-right:4px}
+#map{flex:1;min-height:300px}
+.mapwrap{flex:1;display:flex;min-height:0}
+.stoplist{width:330px;overflow:auto;border-right:1px solid var(--line);font-size:12.5px}
+.stoplist table{width:100%;border-collapse:collapse} .stoplist td{padding:3px 6px;border-bottom:1px solid #eef1f5}
+.stoplist tr.tp td{font-weight:600;background:var(--tp)} .stoplist tr:hover td{background:var(--blue2);cursor:pointer}
+.stoplist .x{color:var(--red);border:0;background:none;cursor:pointer;font-size:15px}
+.bands{flex:1;overflow:auto;padding:0 10px 10px}
+table.bt{border-collapse:collapse;font-size:12px;font-family:var(--mono)} table.bt th,table.bt td{border:1px solid #e3e8ef;padding:1px 4px;text-align:right}
+table.bt th{background:#f4f7fb;position:sticky;top:0} table.bt td.n{text-align:left;font-family:system-ui;background:#f4f7fb;position:sticky;left:0}
+table.bt input{width:30px;font:inherit;border:0;text-align:right;background:transparent} table.bt td.tp{background:var(--tp)}
+.info{padding:14px;overflow:auto} .info .g{display:grid;grid-template-columns:200px minmax(0,1fr);gap:6px 12px;max-width:760px;align-items:center}
+.info input{width:100%}
+dialog{border:1px solid var(--line);border-radius:10px;padding:16px 18px;max-width:520px;width:calc(100vw - 32px)}
+dialog h3{margin:0 0 10px} dialog .g{display:grid;grid-template-columns:170px 1fr;gap:7px 10px;align-items:center} dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+#status{font-size:12.5px;color:var(--muted);padding:4px 14px 8px} #status.err{color:var(--red)}
+.leaflet-popup-content{font-size:12.5px} .leaflet-popup-content .btn{padding:3px 8px;margin-top:6px}
+#tEdit{position:absolute;z-index:1000;width:430px;background:#fff;border:1px solid var(--blue);border-radius:9px;box-shadow:0 8px 28px #0d2a5040;padding:10px 12px;font-size:13px}
+#tEdit .te-h{display:flex;align-items:center;gap:6px;margin-bottom:8px} #tEdit .te-x{margin-left:auto;border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}
+#tEdit .te-r{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:7px} #tEdit .te-r .btn{padding:3px 8px}
+#tEdit #te_v{width:80px;font:600 16px var(--mono);text-align:center} #tEdit .te-q{font-weight:600;margin:4px 0 6px;border-top:1px solid var(--line);padding-top:8px}
+#tEdit .te-b{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>TT <small>· Timetable Tool</small></h1>
+  <button class="btn" id="openBtn">Open timetable…</button>
+  <input type="file" id="fileIn" accept=".ot7,.OT7" multiple hidden>
+  <select id="ttSel" aria-label="Open timetables"></select>
+  <button class="btn" id="saveBtn">Save .OT7…</button>
+  <button class="btn" id="undoBtn" disabled>Undo</button>
+  <button class="btn" id="closeBtn" title="Close this timetable in TT (the files on disk stay)">Close</button>
+</header>
+<nav class="tabs" role="tablist">
+  <button class="on" data-v="grid">Timetable</button><button data-v="map">Map &amp; stops</button><button data-v="bands">Time bands</button><button data-v="info">Header</button>
+</nav>
+<main>
+  <section class="view on" id="v_grid">
+    <div class="bar">
+      <label><input type="checkbox" id="tpOnly" checked> Timing points only</label>
+      <label><input type="checkbox" id="showO" checked> Outward</label><label><input type="checkbox" id="showI" checked> Inward</label>
+      <span class="sp"></span>
+      <button class="btn" id="hwBtn">Headway trip entry…</button>
+      <span class="note" id="gridNote"></span>
+    </div>
+    <div class="tripbar" id="tripBar" hidden></div>
+    <div class="gridwrap" id="grid"></div>
+  </section>
+  <section class="view" id="v_map">
+    <div class="bar">
+      <label>Direction <select id="mapDir"></select></label>
+      <label><input type="checkbox" id="roadLine"> Follow roads</label>
+      <span class="sp"></span>
+      <label>NaPTAN area <input type="text" id="napArea" value="430" style="width:60px"></label>
+      <button class="btn" id="napLoad">Load bus stops</button>
+      <button class="btn" id="napFileBtn">Import NaPTAN CSV…</button><input type="file" id="napFile" accept=".csv" hidden>
+      <span class="note" id="napNote"></span>
+    </div>
+    <div class="mapwrap"><div class="stoplist" id="stopList"></div><div id="map"></div></div>
+  </section>
+  <section class="view" id="v_bands">
+    <div class="bar"><label>Direction <select id="bandDir"></select></label><span class="note">Minutes between stops for each band (start time on the left). A trip takes its times from the band in force when it leaves its first stop. Bold times on the timetable were amended by hand.</span><span class="sp"></span><button class="btn" id="bandApply">Retime all trips from bands…</button></div>
+    <div class="bands" id="bands"></div>
+  </section>
+  <section class="view" id="v_info"><div class="info" id="info"></div></section>
+</main>
+<div id="status"></div>
+
+<dialog id="hwDlg"><h3>Headway trip entry</h3>
+  <div class="g">
+    <label for="hw_dir">Direction</label><select id="hw_dir"></select>
+    <label for="hw_from">First departure</label><input type="text" id="hw_from" placeholder="0600">
+    <label for="hw_to">Last departure</label><input type="text" id="hw_to" placeholder="1800">
+    <label for="hw_every">Every (minutes)</label><input type="number" id="hw_every" value="30" min="1">
+    <label for="hw_tpl">Copy fields from trip</label><select id="hw_tpl"></select>
+    <label for="hw_tender">Tendered journeys (900+)</label><input type="checkbox" id="hw_tender" style="justify-self:start">
+  </div>
+  <p class="note">Times come from the time bands. Journey / ETM codes are numbered on: odd outward, even inward, 900+ for tendered journeys. Bus working and crew duty stay empty.</p>
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn primary" id="hw_ok">Add trips</button></div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ================= OmniTIMES .OT7 timetable file: read, change, write =================
+// One value per line (CRLF). Layout (fill = first digit of the "[N003]" tag: random filler values OmniTIMES writes and ignores):
+//  header: 13 + fill + 19 values (days text, commencing, saved stamp, ref, day code, stops, trips, filler, bands, bands, distance variants, service, header, via, registration, service code)
+//  stops:  28 + fill values each (name, flags, code, easting, northing, filler, stage, ATCO)
+//  trips:  49 values + 8 per stop (time first)
+//  footer (operator, footnotes) · time bands (name + stops-1 running times) · band start times · distance sets · band flags · per-variant stop blocks
+const OT7 = (() => {
+  const uq = s => { s = String(s); return s.length >= 2 && s[0] === '"' && s[s.length - 1] === '"' ? s.slice(1, -1) : s; };
+  const q = s => '"' + String(s) + '"';
+  const isBandName = s => /^"\d{4}/.test(s || '');
+  const STOP_TP = 5; // stop field: 1 = timing point
+  const TRIP = { svc: 0, bus: 2, dir: 3, op: 5, depot: 6, sn: 9, dist: 11, distVar: 12, pub: 13, jny: 14, veh: 20, days: 21,
+    prevAt: 23, prevSvc: 24, prevTime: 25, nextAt: 26, nextSvc: 27, nextTime: 28, layBefore: 36, layAfter: 37, crew: 39, crew2: 47 };
+  const TRIP_HEAD = 49, TIME_REC = 8;
+
+  function parse(text, name) {
+    const lines = text.split(/\r?\n/); const endNL = lines[lines.length - 1] === ''; if (endNL) lines.pop();
+    const t = lines; const tag = uq(t[0]); const m = tag.match(/^\[(\d)\d*\]$/); if (!m) throw new Error('Not an OmniTIMES .OT7 file (first line ' + t[0] + ')');
+    const fill = +m[1]; const nStops = +t[11], nTrips = +t[12];
+    const headLen = 13 + fill + 19; const nBands = +t[13 + fill], nVar = +t[15 + fill];
+    if (!(nStops > 1) || !(nTrips >= 0) || !(nBands >= 1)) throw new Error('Unexpected header in ' + name);
+    const header = t.slice(0, headLen); let p = headLen;
+    const stopLen = 28 + fill, stops = [];
+    for (let i = 0; i < nStops; i++) { stops.push(t.slice(p, p + stopLen)); p += stopLen; }
+    const trips = [];
+    for (let i = 0; i < nTrips; i++) { const head = t.slice(p, p + TRIP_HEAD); p += TRIP_HEAD; const times = [];
+      for (let s = 0; s < nStops; s++) { times.push(t.slice(p, p + TIME_REC)); p += TIME_REC; }
+      trips.push({ head, times }); }
+    // footer runs to the first time band (a "HHMM…" name followed nStops values later by the next one)
+    let b = p; while (b < t.length && !(isBandName(t[b]) && (nBands === 1 || isBandName(t[b + nStops])))) b++;
+    if (b >= t.length) throw new Error('Time bands not found in ' + name);
+    const footer = t.slice(p, b); p = b;
+    const bands = [];
+    for (let i = 0; i < nBands; i++) { bands.push({ name: t[p], vals: t.slice(p + 1, p + nStops) }); p += nStops; }
+    const bandStarts = t.slice(p, p + nBands); p += nBands;
+    const setsSep = t[p++]; const sets = [];
+    for (let i = 0; i < nVar; i++) { let label = null; if (i > 0) label = t[p++]; sets.push({ label, vals: t.slice(p, p + nStops - 1) }); p += nStops - 1; }
+    const bandFlags = t.slice(p, p + nBands); p += nBands;
+    const blocksSep = t[p++]; const blocks = [];
+    for (let i = 0; i < nVar && p < t.length; i++) { blocks.push({ a: t[p], b: t[p + 1], vals: t.slice(p + 2, p + 2 + nStops) }); p += 2 + nStops; }
+    const tail = t.slice(p);
+    const tt = { name, fill, header, stops, trips, footer, bands, bandStarts, setsSep, sets, bandFlags, blocksSep, blocks, tail, endNL, crlf: /\r\n/.test(text.slice(0, 200)) };
+    tt.timeDec = trips.some(tr => tr.times.some(r => /^"\d{3,4}\.\d\d"$/.test(r[0]))); // older files: "0520.00"
+    tt.bandQuoted = bands.length && /^"/.test(bands[0].vals[0] || '');
+    return tt;
+  }
+
+  function serialize(tt, stamp) {
+    const h = tt.header.slice(); h[11] = String(tt.stops.length); h[12] = String(tt.trips.length);
+    if (stamp) h[4] = q(stamp);
+    const out = [...h];
+    tt.stops.forEach(s => out.push(...s));
+    tt.trips.forEach(tr => { out.push(...tr.head); tr.times.forEach(r => out.push(...r)); });
+    out.push(...tt.footer);
+    tt.bands.forEach(bd => { out.push(bd.name, ...bd.vals); });
+    out.push(...tt.bandStarts, tt.setsSep);
+    tt.sets.forEach((s, i) => { if (i > 0) out.push(s.label); out.push(...s.vals); });
+    out.push(...tt.bandFlags, tt.blocksSep);
+    tt.blocks.forEach(bl => out.push(bl.a, bl.b, ...bl.vals));
+    out.push(...tt.tail);
+    const nl = tt.crlf ? '\r\n' : '\n';
+    return out.join(nl) + (tt.endNL ? nl : '');
+  }
+
+  // ---- values ----
+  const tMin = tok => { const s = uq(tok); const m = s.match(/^(\d{1,2})(\d{2})(?:\.\d+)?$/); return m ? +m[1] * 60 + +m[2] : null; };
+  const hhmm = min => String(Math.floor(min / 60)).padStart(2, '0') + String(min % 60).padStart(2, '0');
+  const tTok = (tt, min) => q(hhmm(min) + (tt.timeDec ? '.00' : ''));
+  const num = tok => { const v = parseFloat(uq(tok)); return isFinite(v) ? v : 0; };
+  const field = (tr, k) => uq(tr.head[TRIP[k]]);
+  const setField = (tr, k, v) => { const old = tr.head[TRIP[k]]; tr.head[TRIP[k]] = /^"/.test(old) || typeof v === 'string' && /[^0-9.]/.test(v) ? q(v) : String(v); };
+  const isTP = s => +uq(s[STOP_TP]) === 1;
+  const stopInfo = (tt, s) => { const f = tt.fill; return { name: uq(s[0]), code: uq(s[11]).trim(), e: num(s[15]), n: num(s[16]), stage: uq(s[19 + f]), atco: uq(s[27 + f]), tp: isTP(s) }; };
+  const times = tr => tr.times.map(r => tMin(r[0]));
+  const span = tr => { const ts = times(tr); let a = ts.findIndex(x => x != null), z = ts.length - 1; while (z >= 0 && ts[z] == null) z--; return { a, z, ts }; };
+  const dir = tt => { const d = tt.trips.length ? field(tt.trips[0], 'dir') : ''; return d === '1' ? 'O' : d === '2' ? 'I' : (/O[A-Z]?\d*\.OT7$/i.test(tt.name) ? 'O' : 'I'); };
+
+  // ---- time bands ----
+  const bandStartMin = tok => { const v = parseInt(uq(tok).split(',')[0], 10); return Math.floor(v / 100) * 60 + v % 100; };
+  const bandVals = bd => bd.vals.map(v => +uq(v));
+  const isCoded = vals => vals.some(v => v >= 999);
+  const decode = v => v >= 999 ? (v === 999 ? 0 : v - 1000) : v;
+  const encTok = (tt, v) => tt.bandQuoted ? q(v) : String(v);
+  function bandIndexFor(tt, start) { let best = 0, bm = -1;
+    tt.bandStarts.forEach((tok, i) => { const m = bandStartMin(tok); if (m <= start % 1440 && m > bm) { bm = m; best = i; } });
+    return best; }
+  // minutes from the first stop of the trip to each stop, by the band in use at its start
+  function runTimes(tt, bi) { const vals = bandVals(tt.bands[bi]); const n = tt.stops.length; const out = new Array(n).fill(0);
+    if (isCoded(vals)) { for (let i = 0; i < n - 1; i++) out[i + 1] = out[i] + decode(vals[i]); return out; }
+    let last = 0; // timing-point bands: minutes only at the end of each timing section, spread evenly over the stops between
+    for (let i = 0; i < n - 1; i++) if (vals[i] > 0 || i === n - 2) { const tot = vals[i], len = i + 1 - last;
+      for (let k = last + 1; k <= i + 1; k++) out[k] = out[last] + Math.round(tot * (k - last) / len); last = i + 1; }
+    return out; }
+  // retime a trip so it leaves its first stop at `start`, times from the band (like OmniTIMES)
+  function retime(tt, tr, start) { const { a, z } = span(tr); if (a < 0) return; const bi = bandIndexFor(tt, start); const rt = runTimes(tt, bi);
+    for (let s = a; s <= z; s++) if (s === a || s === z || tr.times[s][0] !== '""') tr.times[s][0] = tTok(tt, start + rt[s] - rt[a]); }
+  // the times the band gives this trip (from its first time); a time that differs was amended by hand (bold in OmniTIMES)
+  function bandTimes(tt, tr) { const { a, ts } = span(tr); if (a < 0) return ts.map(() => null); const rt = runTimes(tt, bandIndexFor(tt, ts[a]));
+    return ts.map((m, k) => m == null ? null : ts[a] + rt[k] - rt[a]); }
+  // how many trips have exactly the band times (a check that bands and trips agree)
+  function bandCheck(tt) { let ok = 0; const bad = [];
+    tt.trips.forEach((tr, i) => { const { a, z, ts } = span(tr); const rt = runTimes(tt, bandIndexFor(tt, ts[a]));
+      const same = ts.slice(a, z + 1).every((x, k) => x === ts[a] + rt[a + k] - rt[a]); if (same) ok++; else bad.push(i); });
+    return { ok, bad }; }
+
+  // ---- trips ----
+  function cloneTrip(tr) { return { head: tr.head.slice(), times: tr.times.map(r => r.slice()) }; }
+  function sortTrips(tt) { tt.trips.sort((x, y) => (span(x).ts[span(x).a] || 0) - (span(y).ts[span(y).a] || 0)); }
+  // journey / ETM codes: odd outward, even inward; tendered journeys keep their own range (900+)
+  function nextJourney(tt, tendered) { const used = new Set(tt.trips.map(tr => +field(tr, 'jny')).filter(Boolean)); const odd = dir(tt) === 'O';
+    let c = tendered ? 900 : (odd ? 1 : 2); if (tendered && (c % 2 === 1) !== odd) c++;
+    while (used.has(c) || (!tendered && c >= 900)) c += 2; return c; }
+
+  // ---- stops: insert / remove / timing point ----
+  const fmtD = v => { const s = (Math.round(v * 100) / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, ''); return s.startsWith('0.') ? s.slice(1) : s === '0' ? '0' : s; };
+  // new stop at index k (between k-1 and k), r = share of the k-1 → k section before it (0..1)
+  function insertStop(tt, k, info, r) {
+    const n = tt.stops.length; if (k <= 0 || k >= n) throw new Error('A new stop goes between two stops of the route');
+    const f = tt.fill; const tpl = (tt.stops.find(s => !isTP(s)) || tt.stops[k]).slice();
+    tpl[0] = q(info.name); tpl[11] = q(info.code || ''); tpl[15] = q(Math.round(info.e)); tpl[16] = q(Math.round(info.n));
+    tpl[19 + f] = tt.stops[k - 1][19 + f]; tpl[27 + f] = q(info.atco || '');
+    tt.stops.splice(k, 0, tpl);
+    tt.trips.forEach(tr => { const a = tMin(tr.times[k - 1][0]), b = tMin(tr.times[k][0]); const rec = tr.times[k - 1].slice();
+      rec[0] = a != null && b != null ? tTok(tt, a + Math.round((b - a) * r)) : '""'; tr.times.splice(k, 0, rec); });
+    tt.bands.forEach(bd => { const vals = bandVals(bd); const v = vals[k - 1];
+      if (isCoded(vals)) { const mins = decode(v), x = Math.round(mins * r); bd.vals.splice(k - 1, 1, encTok(tt, x ? 1000 + x : 999), encTok(tt, mins - x ? 1000 + mins - x : 999)); }
+      else bd.vals.splice(k - 1, 1, encTok(tt, 0), encTok(tt, v)); });
+    tt.sets.forEach(s => { const v = num(s.vals[k - 1]); const quoted = /^"/.test(s.vals[k - 1]);
+      const tok = x => quoted ? q(fmtD(x)) : fmtD(x); s.vals.splice(k - 1, 1, tok(v * r), tok(v - Math.round(v * r * 100) / 100)); });
+    tt.blocks.forEach(bl => bl.vals.splice(k, 0, bl.vals[k]));
+  }
+  function removeStop(tt, k) {
+    const n = tt.stops.length; if (k <= 0 || k >= n - 1) throw new Error('The first and last stop of the route stay');
+    tt.stops.splice(k, 1); tt.trips.forEach(tr => tr.times.splice(k, 1));
+    tt.bands.forEach(bd => { const vals = bandVals(bd); const a = vals[k - 1], b = vals[k];
+      const v = isCoded(vals) ? (decode(a) + decode(b) ? 1000 + decode(a) + decode(b) : 999) : a + b; bd.vals.splice(k - 1, 2, encTok(tt, v)); });
+    tt.sets.forEach(s => { const quoted = /^"/.test(s.vals[k - 1]); const v = fmtD(num(s.vals[k - 1]) + num(s.vals[k])); s.vals.splice(k - 1, 2, quoted ? q(v) : v); });
+    tt.blocks.forEach(bl => bl.vals.splice(k, 1));
+  }
+  // timing point on/off: the stop's flags are copied from a stop of the other kind; timing-point bands are split / merged
+  function setTiming(tt, k, on) {
+    const s = tt.stops[k]; if (isTP(s) === on) return; const f = tt.fill;
+    const tpl = tt.stops.find((x, i) => i !== k && isTP(x) === on);
+    if (tpl) [4, 5, 6, 7, 8, 9, 10, 18 + f, 21 + f].forEach(i => { s[i] = tpl[i]; }); else s[STOP_TP] = on ? '1' : '0';
+    const n = tt.stops.length;
+    tt.bands.forEach(bd => { const vals = bandVals(bd); if (isCoded(vals)) return;
+      let prev = k - 1; while (prev > 0 && !(vals[prev - 1] > 0)) prev--; let next = k; while (next < n - 1 && !(vals[next] > 0) && next < n - 2) next++;
+      if (on) { const tot = vals[next], share = Math.round(tot * (k - prev) / (next + 1 - prev)); bd.vals[k - 1] = encTok(tt, share); bd.vals[next] = encTok(tt, tot - share); }
+      else { bd.vals[next] = encTok(tt, vals[next] + vals[k - 1]); bd.vals[k - 1] = encTok(tt, 0); } });
+  }
+
+  return { parse, serialize, uq, q, tMin, hhmm, tTok, num, field, setField, isTP, stopInfo, times, span, dir, bandStartMin, bandVals, isCoded, decode,
+    bandIndexFor, runTimes, retime, bandTimes, bandCheck, cloneTrip, sortTrips, nextJourney, insertStop, removeStop, setTiming, TRIP };
+})();
+if (typeof module !== 'undefined') module.exports = OT7;
+
+</script>
+<script>
+// ================= TT · Timetable Tool =================
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const { uq, q, hhmm, tMin } = OT7;
+
+// ---------- storage (IndexedDB: open timetables and NaPTAN stops stay in this browser) ----------
+const store = (() => { let dbp; const db = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('TT', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = (mode, fn) => db().then(d => new Promise((res, rej) => { const t = d.transaction('kv', mode); const r = fn(t.objectStore('kv')); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }));
+  return { get: k => tx('readonly', s => s.get(k)).catch(() => null), set: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null) }; })();
+
+// ---------- state ----------
+let tts = [];            // { name, tt, dirty }
+let groupKey = '';       // service | day code | ref
+let sel = null;          // { i: index in tts, t: trip index }
+const undo = [];
+const status = (m, err) => { const s = $('status'); s.textContent = m || ''; s.classList.toggle('err', !!err); };
+const H = (tt, i) => uq(tt.header[13 + tt.fill + i]); // header after the filler: 7 service, 8 days, 12 service no, 13 route, 15 via, 16 registration, 17 service code
+const keyOf = tt => [H(tt, 7), uq(tt.header[6]), uq(tt.header[5])].join(' | ');
+const group = () => tts.map((x, i) => ({ ...x, i })).filter(x => keyOf(x.tt) === groupKey).sort((a, b) => OT7.dir(a.tt) === 'O' ? -1 : OT7.dir(b.tt) === 'O' ? 1 : 0);
+const dirName = tt => OT7.dir(tt) === 'O' ? 'Outward' : 'Inward';
+let saveTimer = null;
+const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set('open', tts.map(x => ({ name: x.name, text: OT7.serialize(x.tt), dirty: x.dirty }))), 400); };
+function change(i, label, fn) { undo.push({ i, text: OT7.serialize(tts[i].tt), label }); if (undo.length > 60) undo.shift();
+  try { fn(tts[i].tt); } catch (e) { undo.pop(); status(e.message, true); return false; }
+  tts[i].dirty = true; $('undoBtn').disabled = false; $('undoBtn').textContent = 'Undo: ' + label; persist(); renderAll(); return true; }
+$('undoBtn').onclick = () => { const u = undo.pop(); if (!u) return; tts[u.i].tt = OT7.parse(u.text, tts[u.i].name); tts[u.i].dirty = true;
+  $('undoBtn').disabled = !undo.length; $('undoBtn').textContent = undo.length ? 'Undo: ' + undo[undo.length - 1].label : 'Undo'; persist(); renderAll(); status('Undone: ' + u.label); };
+
+// ---------- open / save ----------
+function addText(name, text, dirty) { const tt = OT7.parse(text, name); const old = tts.findIndex(x => x.name.toUpperCase() === name.toUpperCase());
+  const rec = { name, tt, dirty: !!dirty }; if (old >= 0) tts[old] = rec; else tts.push(rec); return tt; }
+async function openFiles(list) { let last = null, n = 0;
+  for (const f of list) { if (!/\.ot7$/i.test(f.name)) continue; try { last = addText(f.name, await f.text()); n++; } catch (e) { status(f.name + ': ' + e.message, true); } }
+  if (last) { groupKey = keyOf(last); sel = null; persist(); renderAll(); status(n + ' file' + (n > 1 ? 's' : '') + ' opened.'); } }
+$('openBtn').onclick = () => $('fileIn').click();
+$('fileIn').onchange = e => { openFiles([...e.target.files]); e.target.value = ''; };
+document.addEventListener('dragover', e => { e.preventDefault(); const d = document.querySelector('.drop'); if (d) d.classList.add('over'); });
+document.addEventListener('drop', e => { e.preventDefault(); openFiles([...e.dataTransfer.files]); });
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}:${p(d.getHours())}${p(d.getMinutes())}`; };
+async function saveText(name, text) {
+  if (window.showSaveFilePicker) { try { const h = await window.showSaveFilePicker({ suggestedName: name, id: 'tt-ot7', types: [{ description: 'OmniTIMES timetable', accept: { 'application/octet-stream': ['.OT7'] } }] });
+      const w = await h.createWritable(); await w.write(new Blob([text], { type: 'application/octet-stream' })); await w.close(); return h.name; } catch (e) { if (e.name === 'AbortError') return null; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); return name; }
+$('saveBtn').onclick = async () => { const g = group(); if (!g.length) return; const done = [];
+  for (const x of g) { const text = OT7.serialize(x.tt, stamp()); x.tt.header[4] = q(stamp()); const n = await saveText(x.name, text); if (n) { tts[x.i].dirty = false; done.push(n); } }
+  persist(); renderAll(); if (done.length) status('Saved ' + done.join(', ') + '. Open them in OmniTIMES to check.'); };
+$('closeBtn').onclick = () => { const g = group(); if (!g.length) return; if (g.some(x => x.dirty) && !confirm('Close without saving the changes?')) return;
+  tts = tts.filter(x => keyOf(x.tt) !== groupKey); groupKey = tts.length ? keyOf(tts[0].tt) : ''; sel = null; undo.length = 0; $('undoBtn').disabled = true; $('undoBtn').textContent = 'Undo'; persist(); renderAll(); };
+$('ttSel').onchange = e => { groupKey = e.target.value; sel = null; renderAll(); };
+
+// ---------- tabs ----------
+let view = 'grid';
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { view = b.dataset.v; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v_' + view)); renderAll(); if (view === 'map') setTimeout(() => map && map.invalidateSize(), 50); });
+
+function renderAll() {
+  const keys = [...new Set(tts.map(x => keyOf(x.tt)))]; if (!keys.includes(groupKey)) groupKey = keys[0] || '';
+  $('ttSel').innerHTML = keys.map(k => { const x = tts.find(y => keyOf(y.tt) === k); const dirty = tts.some(y => keyOf(y.tt) === k && y.dirty);
+    return `<option value="${esc(k)}">${esc(k.replace(/ \| /g, ' · '))} · ${esc(uq(x.tt.header[1]))}${dirty ? ' *' : ''}</option>`; }).join('');
+  $('ttSel').value = groupKey; $('ttSel').hidden = !keys.length; ['saveBtn', 'closeBtn'].forEach(id => $(id).disabled = !keys.length);
+  const g = group(); const dirOpts = g.map(x => `<option value="${x.i}">${dirName(x.tt)} · ${esc(x.name)}</option>`).join('');
+  ['mapDir', 'bandDir', 'hw_dir'].forEach(id => { const s = $(id), v = s.value; s.innerHTML = dirOpts; if (g.some(x => String(x.i) === v)) s.value = v; });
+  if (view === 'grid') renderGrid(); if (view === 'map') renderMap(); if (view === 'bands') renderBands(); if (view === 'info') renderInfo();
+}
+
+// ---------- timetable grid ----------
+function renderGrid() {
+  const g = group(); const el = $('grid');
+  if (!g.length) { $('tripBar').hidden = true; $('gridNote').textContent = '';
+    el.innerHTML = `<div class="empty"><h2>Open an OmniTIMES timetable</h2><p>Choose the .OT7 files of a service: the Outward (…O…) and Inward (…I…) file, for example <b>089MFOH58.OT7</b> and <b>089MFIH58.OT7</b>. They open side by side, Outward above Inward.</p><div class="drop">Drop .OT7 files here</div><p class="note">Files stay on this computer. TT keeps the open timetables in this browser until you close them.</p></div>`; return; }
+  const tpOnly = $('tpOnly').checked; let html = '';
+  for (const x of g) { if ((OT7.dir(x.tt) === 'O' && !$('showO').checked) || (OT7.dir(x.tt) === 'I' && !$('showI').checked)) continue;
+    const tt = x.tt; const st = tt.stops.map(s => OT7.stopInfo(tt, s)); const trips = tt.trips; const spans = trips.map(OT7.span); const exp = trips.map(tr => OT7.bandTimes(tt, tr));
+    const cols = trips.length; const isSel = t => sel && sel.i === x.i && sel.t === t;
+    const head = (label, fn) => `<tr class="hd"><td class="sn">${label}</td>${trips.map((tr, t) => `<td class="${isSel(t) ? 'sel' : ''}">${esc(fn(tr, t))}</td>`).join('')}</tr>`;
+    html += `<table class="tt" data-i="${x.i}"><tr class="dirh"><th colspan="${cols + 1}">${dirName(tt)} · ${esc(H(tt, 13))} · ${esc(x.name)}${x.dirty ? ' · changed' : ''}</th></tr>`;
+    html += `<tr><th class="sn">Trip</th>${trips.map((tr, t) => `<th class="trip ${isSel(t) ? 'sel' : ''}" data-t="${t}">${t + 1}</th>`).join('')}</tr>`;
+    html += head('Journey / ETM code', tr => OT7.field(tr, 'jny')) + head('Bus working', tr => OT7.field(tr, 'bus')) + head('Crew duty', (tr) => OT7.field(tr, 'crew') + (OT7.field(tr, 'crew2') ? '/' + OT7.field(tr, 'crew2') : ''))
+      + head('Vehicle type', tr => OT7.field(tr, 'veh')) + head('Publicity code', tr => OT7.field(tr, 'pub'))
+      + head('Headway', (tr, t) => { if (!t) return ''; const a = spans[t].ts[spans[t].a], b = spans[t - 1].ts[spans[t - 1].a]; return a != null && b != null ? a - b : ''; });
+    st.forEach((s, k) => { if (tpOnly && !s.tp && k && k < st.length - 1) return;
+      html += `<tr class="${s.tp ? 'tp' : ''}"><td class="sn" title="${esc(s.atco + ' · stage ' + s.stage)}">${k + 1}. ${esc(s.name)}</td>${trips.map((tr, t) => { const m = spans[t].ts[k];
+        return `<td class="t ${isSel(t) ? 'sel' : ''} ${m == null ? 'off' : m !== exp[t][k] ? 'am' : ''}" ${m != null && m !== exp[t][k] ? `title="Amended: band gives ${hhmm(exp[t][k])}"` : ''} data-t="${t}" data-k="${k}">${m == null ? '·' : hhmm(m)}</td>`; }).join('')}</tr>`; });
+    html += '</table>'; }
+  el.innerHTML = html;
+  const tot = g.reduce((s, x) => s + x.tt.trips.length, 0); $('gridNote').textContent = `${tot} trips · bold red = time amended by hand (differs from the time band) · click a time to change it`;
+  renderTripBar();
+}
+$('grid').addEventListener('click', e => { const c = e.target.closest('[data-t]'); if (!c || e.target.closest('#tEdit')) return; const tb = c.closest('table'); sel = { i: +tb.dataset.i, t: +c.dataset.t }; renderGrid();
+  if (c.matches('td.t')) { const cell = $('grid').querySelector(`table[data-i="${sel.i}"] td.t[data-t="${sel.t}"][data-k="${c.dataset.k}"]`); if (cell) openTimeEdit(cell, sel.i, sel.t, +c.dataset.k); } });
+// ---------- time editor: new time, or +/- minutes, then how to apply it ----------
+function openTimeEdit(cell, i, t, k) { closeTimeEdit(); const tt = tts[i].tt, tr = tt.trips[t], sp = OT7.span(tr), old = sp.ts[k];
+  const name = uq(tt.stops[k][0]); const first = k === sp.a;
+  const d = document.createElement('div'); d.id = 'tEdit';
+  d.innerHTML = `<div class="te-h"><span><b>${esc(name)}</b><br><span class="note">${dirName(tt)} trip ${t + 1} · journey ${esc(OT7.field(tr, 'jny'))}</span></span><button class="te-x" aria-label="Close">×</button></div>
+    <div class="te-r"><label>New time <input id="te_v" value="${old == null ? '' : hhmm(old)}" autocomplete="off"></label><span class="note">or +10, -2</span></div>
+    <div class="te-r">${[-10, -1, 1, 5, 10, 60].map(m => `<button class="btn" data-add="${m}">${m > 0 ? '+' : '−'}${Math.abs(m) === 60 ? '1 h' : Math.abs(m) + ' min'}</button>`).join('')}</div>
+    <div class="te-r" id="te_new"></div>
+    <div class="te-q">Retime? <span class="note">(Enter = blue button)</span></div>
+    <div class="te-b">
+      <button class="btn" data-ap="one" title="Change only this stop; the other times stay">Only this time</button>
+      ${first ? '' : '<button class="btn" data-ap="rest" title="Move this stop and every later stop by the same minutes">Move rest of trip</button>'}
+      <button class="btn" data-ap="all" title="Move every time of the trip by the same minutes">Move whole trip</button>
+      <button class="btn primary" data-ap="band" title="${first ? 'New departure; all times from the time band' : 'This time as entered; later stops from the time band'}">${first ? 'Retime trip from bands' : 'Retime rest from bands'}</button>
+    </div>`;
+  document.body.appendChild(d); const r = cell.getBoundingClientRect(); const w = 430;
+  d.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + window.scrollX - 40)) + 'px'; d.style.top = (r.bottom + window.scrollY + 4) + 'px';
+  if (r.bottom + 260 > window.innerHeight) d.style.top = Math.max(8, r.top + window.scrollY - 264) + 'px';
+  const inp = d.querySelector('#te_v'); inp.focus(); inp.select();
+  const val = () => { const v = inp.value.trim().replace(':', ''); if (/^[+-]\d{1,3}$/.test(v)) return old == null ? null : old + parseInt(v, 10);
+    if (/^\d{3,4}$/.test(v)) { const m = tMin(v.padStart(4, '0')); return m < (old == null ? 0 : old) - 720 ? m + 1440 : m; } return null; };
+  const show = () => { const v = val(); d.querySelector('#te_new').innerHTML = v == null ? '<span class="note">Write hhmm (e.g. 0745) or minutes to add (+10, -2)</span>'
+    : `<span>${old == null ? 'not served' : hhmm(old)} → <b>${hhmm(v)}</b>${old != null ? ` (${v - old >= 0 ? '+' : ''}${v - old} min)` : ''}</span>`; };
+  inp.oninput = show; show();
+  d.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return;
+    if (b.classList.contains('te-x')) return closeTimeEdit();
+    if (b.dataset.add) { const cur = val() ?? old ?? 0; inp.value = hhmm(cur + +b.dataset.add); show(); inp.focus(); return; }
+    if (b.dataset.ap) applyTime(i, t, k, val(), b.dataset.ap); });
+  inp.onkeydown = ev => { if (ev.key === 'Escape') closeTimeEdit(); if (ev.key === 'Enter') applyTime(i, t, k, val(), ev.shiftKey ? 'one' : 'band'); };
+  setTimeout(() => document.addEventListener('mousedown', outside), 0); }
+function outside(ev) { if (!ev.target.closest('#tEdit')) closeTimeEdit(); }
+function closeTimeEdit() { const d = $('tEdit'); if (d) d.remove(); document.removeEventListener('mousedown', outside); }
+function applyTime(i, t, k, v, how) { if (v == null) return status('Write the time as hhmm (e.g. 0745) or minutes to add (+10).', true);
+  const tt0 = tts[i].tt, tr0 = tt0.trips[t], sp0 = OT7.span(tr0), old = sp0.ts[k], dm = old == null ? 0 : v - old;
+  if (how !== 'one' && old == null) how = 'one';
+  const label = { one: 'time', rest: 'move rest of trip', all: 'move trip', band: 'retime from bands' }[how];
+  closeTimeEdit();
+  change(i, label, tt => { const tr = tt.trips[t], { a, z, ts } = OT7.span(tr);
+    const put = (s, m) => { tr.times[s][0] = OT7.tTok(tt, m); };
+    if (how === 'one') put(k, v);
+    else if (how === 'all') ts.forEach((m, s) => { if (m != null) put(s, m + dm); });
+    else if (how === 'rest') ts.forEach((m, s) => { if (m != null && s >= k) put(s, m + dm); });
+    else if (how === 'band') { if (k === a) OT7.retime(tt, tr, v); else { const bt = OT7.bandTimes(tt, tr); // band from the trip's start; later stops keep band gaps from this stop
+        ts.forEach((m, s) => { if (m != null && s >= k) put(s, v + (bt[s] - bt[k])); }); } }
+    OT7.sortTrips(tt); sel = { i, t: tt.trips.indexOf(tr) }; });
+  status(`${label[0].toUpperCase() + label.slice(1)}: ${old == null ? '' : hhmm(old) + ' → '}${hhmm(v)}.`); }
+['tpOnly', 'showO', 'showI'].forEach(id => $(id).onchange = renderGrid);
+
+function renderTripBar() { const b = $('tripBar'); const x = sel && tts[sel.i]; const tr = x && x.tt.trips[sel.t]; if (!tr) { b.hidden = true; return; }
+  const sp = OT7.span(tr); const f = k => esc(OT7.field(tr, k));
+  b.hidden = false; b.innerHTML = `<b>${dirName(x.tt)} trip ${sel.t + 1}</b>
+    <label>Leaves ${esc(OT7.uq(x.tt.stops[sp.a][0]))} <input id="tb_start" value="${hhmm(sp.ts[sp.a])}"></label><button class="btn" id="tb_retime" title="New departure time; the other times come from the time bands">Retime</button>
+    <label>Journey <input id="tb_jny" value="${f('jny')}"></label><label>Bus working <input id="tb_bus" value="${f('bus')}"></label>
+    <label>Crew duty <input id="tb_crew" value="${f('crew')}"></label><label>Vehicle <input id="tb_veh" value="${f('veh')}"></label><label>Publicity <input id="tb_pub" value="${f('pub')}" style="width:50px"></label>
+    <span class="sp"></span><label>Copy <input id="tb_copyMin" value="30" style="width:44px"> min later</label><button class="btn" id="tb_copy">Copy trip</button><button class="btn danger" id="tb_del">Delete trip</button>`;
+  const i = sel.i, t = sel.t;
+  $('tb_retime').onclick = () => { const v = $('tb_start').value.trim().replace(':', ''); if (!/^\d{3,4}$/.test(v)) return status('Write the time as hhmm, e.g. 0745', true);
+    change(i, 'retime trip', tt => { OT7.retime(tt, tt.trips[t], tMin(v.padStart(4, '0'))); const tr2 = tt.trips[t]; OT7.sortTrips(tt); sel.t = tt.trips.indexOf(tr2); }); };
+  [['tb_jny', 'jny'], ['tb_bus', 'bus'], ['tb_crew', 'crew'], ['tb_veh', 'veh'], ['tb_pub', 'pub']].forEach(([id, k]) => $(id).onchange = e => change(i, k, tt => OT7.setField(tt.trips[t], k, e.target.value.trim())));
+  $('tb_copy').onclick = () => { const m = parseInt($('tb_copyMin').value, 10); if (!m) return;
+    change(i, 'copy trip', tt => { const c = OT7.cloneTrip(tt.trips[t]); c.times.forEach(r => { const v = tMin(r[0]); if (v != null) r[0] = OT7.tTok(tt, v + m); });
+      const tend = +OT7.field(c, 'jny') >= 900; OT7.setField(c, 'jny', String(OT7.nextJourney(tt, tend))); tt.trips.push(c); OT7.sortTrips(tt); sel.t = tt.trips.indexOf(c); }); };
+  $('tb_del').onclick = () => { if (!confirm(`Delete ${dirName(x.tt)} trip ${t + 1} (${hhmm(sp.ts[sp.a])})?`)) return; change(i, 'delete trip', tt => { tt.trips.splice(t, 1); }); sel = null; renderGrid(); };
+}
+
+// ---------- headway trip entry ----------
+$('hwBtn').onclick = () => { const g = group(); if (!g.length) return; const i = sel ? sel.i : g[0].i; $('hw_dir').value = String(i); fillHwTpl(); $('hwDlg').showModal(); };
+const fillHwTpl = () => { const x = tts[+$('hw_dir').value]; $('hw_tpl').innerHTML = x.tt.trips.map((tr, t) => { const s = OT7.span(tr); return `<option value="${t}">${t + 1} · ${hhmm(s.ts[s.a])} · journey ${esc(OT7.field(tr, 'jny'))} · ${esc(OT7.field(tr, 'veh'))}</option>`; }).join('');
+  if (sel && sel.i === +$('hw_dir').value) $('hw_tpl').value = String(sel.t); };
+$('hw_dir').onchange = fillHwTpl;
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+$('hw_ok').onclick = () => { const i = +$('hw_dir').value, a = $('hw_from').value.replace(':', ''), z = $('hw_to').value.replace(':', ''), ev = parseInt($('hw_every').value, 10);
+  if (!/^\d{3,4}$/.test(a) || !/^\d{3,4}$/.test(z) || !(ev > 0)) return status('Write first and last departure as hhmm and the headway in minutes.', true);
+  const from = tMin(a.padStart(4, '0')), to = tMin(z.padStart(4, '0')); if (to < from) return status('The last departure is before the first.', true);
+  const tpl = +$('hw_tpl').value, tend = $('hw_tender').checked; let n = 0;
+  change(i, 'headway trips', tt => { const base = tt.trips[tpl];
+    for (let m = from; m <= to; m += ev) { const c = OT7.cloneTrip(base);
+      ['bus', 'crew', 'crew2', 'pub', 'prevAt', 'prevSvc', 'prevTime', 'nextAt', 'nextSvc', 'nextTime'].forEach(k => { c.head[OT7.TRIP[k]] = '""'; });
+      [40, 42, 44, 46].forEach(f => { c.head[f] = '0'; }); OT7.setField(c, 'jny', String(OT7.nextJourney(tt, tend)));
+      tt.trips.push(c); OT7.retime(tt, c, m); n++; }
+    OT7.sortTrips(tt); });
+  $('hwDlg').close(); status(n + ' trips added. Give them a bus working and crew duty in the trip bar, or in OmniBASE.'); };
+
+// ---------- time bands ----------
+function renderBands() { const el = $('bands'); const i = +$('bandDir').value; const x = tts[i]; if (!x) { el.innerHTML = '<p class="note">Open a timetable first.</p>'; return; }
+  const tt = x.tt; const st = tt.stops.map(s => OT7.stopInfo(tt, s)); const n = st.length;
+  let h = `<table class="bt"><tr><th>Band from</th>${st.slice(1).map((s, k) => `<th class="${s.tp ? 'tp' : ''}" title="${esc(st[k].name)} → ${esc(s.name)}">${k + 2}</th>`).join('')}<th>Total</th></tr>`;
+  tt.bands.forEach((bd, b) => { const vals = OT7.bandVals(bd), coded = OT7.isCoded(vals); const rt = OT7.runTimes(tt, b);
+    h += `<tr><td class="n">${hhmm(OT7.bandStartMin(tt.bandStarts[b]))}${coded ? '' : ' <span class="note">(timing points)</span>'}</td>${vals.map((v, k) => `<td class="${st[k + 1].tp ? 'tp' : ''}"><input data-b="${b}" data-k="${k}" value="${coded ? OT7.decode(v) : (v || '')}" aria-label="Band ${b + 1} section ${k + 1}"></td>`).join('')}<td>${rt[n - 1]}</td></tr>`; });
+  el.innerHTML = h + '</table><p class="note">Column numbers are the stop the section ends at (hover for names). Yellow = timing point. Changing a band does not move trips until you retime them.</p>'; }
+$('bandDir').onchange = renderBands;
+$('bands').addEventListener('change', e => { const inp = e.target; if (!inp.dataset.b) return; const i = +$('bandDir').value; const b = +inp.dataset.b, k = +inp.dataset.k; const v = parseInt(inp.value || '0', 10);
+  if (!(v >= 0 && v < 200)) { status('Minutes 0–199', true); return renderBands(); }
+  change(i, 'time band', tt => { const coded = OT7.isCoded(OT7.bandVals(tt.bands[b])); const tok = coded ? (v ? 1000 + v : 999) : v; tt.bands[b].vals[k] = tt.bandQuoted ? q(tok) : String(tok); }); });
+$('bandApply').onclick = () => { const i = +$('bandDir').value; const x = tts[i]; if (!x) return; const chk = OT7.bandCheck(x.tt);
+  const am = x.tt.trips.length - chk.ok; let all = false;
+  if (am) { const r = prompt(`${am} ${dirName(x.tt).toLowerCase()} trips have times amended by hand (bold).\nType KEEP to retime only the other ${chk.ok} trips and keep the amended times,\nor ALL to retime every trip from the bands.`, 'KEEP'); if (!r) return; all = /^all$/i.test(r.trim()); }
+  else if (!confirm(`Retime all ${x.tt.trips.length} trips from the time bands?`)) return;
+  const skip = new Set(all ? [] : chk.bad);
+  change(i, 'retime from bands', tt => tt.trips.forEach((tr, t) => { if (skip.has(t)) return; const s = OT7.span(tr); OT7.retime(tt, tr, s.ts[s.a]); }));
+  status(all ? 'All trips retimed from the bands.' : `${chk.ok} trips retimed; ${am} amended trips kept.`); };
+
+// ---------- header ----------
+function renderInfo() { const g = group(); const el = $('info'); if (!g.length) { el.innerHTML = '<p class="note">Open a timetable first.</p>'; return; }
+  const F = [['Days of operation', tt => 1, 'h'], ['Commencing (dd/mm/yyyy)', tt => 2, 'h'], ['Reference code', tt => 5, 'h'], ['Day code', tt => 6, 'h'],
+    ['Service number', tt => 13 + tt.fill + 12, 'h'], ['Route header', tt => 13 + tt.fill + 13, 'h'], ['Via', tt => 13 + tt.fill + 15, 'h'], ['Registration', tt => 13 + tt.fill + 16, 'h'], ['Service code', tt => 13 + tt.fill + 17, 'h'], ['Days (MTWHFSU)', tt => 13 + tt.fill + 8, 'h']];
+  let h = `<div class="g" style="grid-template-columns:200px repeat(${g.length},minmax(0,1fr))"><b></b>${g.map(x => `<b>${dirName(x.tt)} · ${esc(x.name)}</b>`).join('')}`;
+  F.forEach(([lab, idx], fi) => { h += `<label>${lab}</label>` + g.map(x => `<input data-i="${x.i}" data-f="${fi}" value="${esc(uq(x.tt.header[idx(x.tt)]))}">`).join(''); });
+  h += `<span>Trips · stops · time bands</span>` + g.map(x => `<span>${x.tt.trips.length} · ${x.tt.stops.length} · ${x.tt.bands.length}</span>`).join('');
+  h += `<span>First – last departure</span>` + g.map(x => { const s = x.tt.trips.map(OT7.span).map(p => p.ts[p.a]).filter(v => v != null); return `<span>${s.length ? hhmm(Math.min(...s)) + ' – ' + hhmm(Math.max(...s)) : ''}</span>`; }).join('');
+  h += `<span>Bus hours (time on route)</span>` + g.map(x => { const m = x.tt.trips.map(OT7.span).reduce((a, p) => a + (p.ts[p.z] - p.ts[p.a] || 0), 0); return `<span>${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}</span>`; }).join('');
+  h += `<span>Last saved (in file)</span>` + g.map(x => `<span>${esc(uq(x.tt.header[4]))}</span>`).join('');
+  el.innerHTML = h + '</div><p class="note">Days, commencing date, reference and day code are usually the same in both files.</p>';
+  el.querySelectorAll('input').forEach(inp => inp.onchange = () => { const i = +inp.dataset.i, fi = +inp.dataset.f; change(i, F[fi][0], tt => { tt.header[F[fi][1](tt)] = q(inp.value.trim()); }); if (fi >= 2 && fi <= 3) groupKey = keyOf(tts[i].tt); renderAll(); }); }
+
+// ---------- map: OSGB36 grid → WGS84 ----------
+function osgbToLatLon(E, N) {
+  const a = 6377563.396, b = 6356256.909, F0 = 0.9996012717, lat0 = 49 * Math.PI / 180, lon0 = -2 * Math.PI / 180, N0 = -100000, E0 = 400000;
+  const e2 = 1 - b * b / (a * a), n = (a - b) / (a + b), n2 = n * n, n3 = n2 * n; let lat = lat0, M = 0;
+  do { lat = (N - N0 - M) / (a * F0) + lat; const d = lat - lat0, s = lat + lat0;
+    M = b * F0 * ((1 + n + 1.25 * n2 + 1.25 * n3) * d - (3 * n + 3 * n2 + 21 / 8 * n3) * Math.sin(d) * Math.cos(s) + (15 / 8 * n2 + 15 / 8 * n3) * Math.sin(2 * d) * Math.cos(2 * s) - 35 / 24 * n3 * Math.sin(3 * d) * Math.cos(3 * s)); } while (N - N0 - M >= 0.00001);
+  const sin = Math.sin(lat), cos = Math.cos(lat), nu = a * F0 / Math.sqrt(1 - e2 * sin * sin), rho = a * F0 * (1 - e2) / Math.pow(1 - e2 * sin * sin, 1.5), eta2 = nu / rho - 1;
+  const tan = Math.tan(lat), t2 = tan * tan, t4 = t2 * t2, t6 = t4 * t2, sec = 1 / cos;
+  const VII = tan / (2 * rho * nu), VIII = tan / (24 * rho * nu ** 3) * (5 + 3 * t2 + eta2 - 9 * t2 * eta2), IX = tan / (720 * rho * nu ** 5) * (61 + 90 * t2 + 45 * t4);
+  const X = sec / nu, XI = sec / (6 * nu ** 3) * (nu / rho + 2 * t2), XII = sec / (120 * nu ** 5) * (5 + 28 * t2 + 24 * t4), XIIA = sec / (5040 * nu ** 7) * (61 + 662 * t2 + 1320 * t4 + 720 * t6);
+  const dE = E - E0; const phi = lat - VII * dE ** 2 + VIII * dE ** 4 - IX * dE ** 6, lam = lon0 + X * dE - XI * dE ** 3 + XII * dE ** 5 - XIIA * dE ** 7;
+  // Helmert OSGB36 → WGS84
+  const sp = Math.sin(phi), cp = Math.cos(phi), nuA = a / Math.sqrt(1 - e2 * sp * sp);
+  let x = nuA * cp * Math.cos(lam), y = nuA * cp * Math.sin(lam), z = (1 - e2) * nuA * sp;
+  const tx = 446.448, ty = -125.157, tz = 542.060, s = -20.4894e-6, rx = 0.1502 / 3600 * Math.PI / 180, ry = 0.2470 / 3600 * Math.PI / 180, rz = 0.8421 / 3600 * Math.PI / 180;
+  const x2 = tx + (1 + s) * x - rz * y + ry * z, y2 = ty + rz * x + (1 + s) * y - rx * z, z2 = tz - ry * x + rx * y + (1 + s) * z;
+  const a2 = 6378137, b2 = 6356752.3142, e22 = 1 - b2 * b2 / (a2 * a2), p = Math.sqrt(x2 * x2 + y2 * y2);
+  let la = Math.atan2(z2, p * (1 - e22)), prev; do { prev = la; const nu2 = a2 / Math.sqrt(1 - e22 * Math.sin(la) ** 2); la = Math.atan2(z2 + e22 * nu2 * Math.sin(la), p); } while (Math.abs(la - prev) > 1e-12);
+  return [la * 180 / Math.PI, Math.atan2(y2, x2) * 180 / Math.PI]; }
+
+// WGS84 → OSGB36 grid (for stops taken from OpenStreetMap)
+function latLonToOsgb(lat, lon) {
+  const r = Math.PI / 180, a1 = 6378137, b1 = 6356752.3142, e21 = 1 - b1 * b1 / (a1 * a1); const p1 = lat * r, l1 = lon * r;
+  const nu1 = a1 / Math.sqrt(1 - e21 * Math.sin(p1) ** 2); const x = nu1 * Math.cos(p1) * Math.cos(l1), y = nu1 * Math.cos(p1) * Math.sin(l1), z = (1 - e21) * nu1 * Math.sin(p1);
+  const tx = -446.448, ty = 125.157, tz = -542.060, s = 20.4894e-6, rx = -0.1502 / 3600 * r, ry = -0.2470 / 3600 * r, rz = -0.8421 / 3600 * r;
+  const x2 = tx + (1 + s) * x - rz * y + ry * z, y2 = ty + rz * x + (1 + s) * y - rx * z, z2 = tz - ry * x + rx * y + (1 + s) * z;
+  const a = 6377563.396, b = 6356256.909, e2 = 1 - b * b / (a * a), pp = Math.sqrt(x2 * x2 + y2 * y2);
+  let phi = Math.atan2(z2, pp * (1 - e2)), prev; do { prev = phi; const nu = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2); phi = Math.atan2(z2 + e2 * nu * Math.sin(phi), pp); } while (Math.abs(phi - prev) > 1e-12);
+  const lam = Math.atan2(y2, x2);
+  const F0 = 0.9996012717, lat0 = 49 * r, lon0 = -2 * r, N0 = -100000, E0 = 400000, n = (a - b) / (a + b), n2 = n * n, n3 = n2 * n;
+  const sin = Math.sin(phi), cos = Math.cos(phi), nu = a * F0 / Math.sqrt(1 - e2 * sin * sin), rho = a * F0 * (1 - e2) / Math.pow(1 - e2 * sin * sin, 1.5), eta2 = nu / rho - 1;
+  const d = phi - lat0, sm = phi + lat0;
+  const M = b * F0 * ((1 + n + 1.25 * n2 + 1.25 * n3) * d - (3 * n + 3 * n2 + 21 / 8 * n3) * Math.sin(d) * Math.cos(sm) + (15 / 8 * n2 + 15 / 8 * n3) * Math.sin(2 * d) * Math.cos(2 * sm) - 35 / 24 * n3 * Math.sin(3 * d) * Math.cos(3 * sm));
+  const tan2 = Math.tan(phi) ** 2, tan4 = tan2 * tan2;
+  const I = M + N0, II = nu / 2 * sin * cos, III = nu / 24 * sin * cos ** 3 * (5 - tan2 + 9 * eta2), IIIA = nu / 720 * sin * cos ** 5 * (61 - 58 * tan2 + tan4);
+  const IV = nu * cos, V = nu / 6 * cos ** 3 * (nu / rho - tan2), VI = nu / 120 * cos ** 5 * (5 - 18 * tan2 + tan4 + 14 * eta2 - 58 * tan2 * eta2);
+  const dl = lam - lon0;
+  return [Math.round(E0 + IV * dl + V * dl ** 3 + VI * dl ** 5), Math.round(I + II * dl ** 2 + III * dl ** 4 + IIIA * dl ** 6)]; }
+
+// ---------- map ----------
+let map = null, routeLayer = null, napLayer = null, nap = [], napArea = '';
+const roadCache = new Map();
+function ensureMap() { if (map || !window.L) return !!map;
+  map = L.map('map', { zoomControl: true }).setView([52.52, -1.99], 12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+  routeLayer = L.layerGroup().addTo(map); napLayer = L.layerGroup().addTo(map); map.on('moveend', () => { drawNap(); osmStops(); }); map.on('contextmenu', e => customStop(e.latlng)); return true; }
+const mapTT = () => { const i = +$('mapDir').value; return tts[i] ? { ...tts[i], i } : null; };
+function routePts(tt) { return tt.stops.map(s => { const i = OT7.stopInfo(tt, s); return { ...i, ll: osgbToLatLon(i.e, i.n) }; }); }
+let fitKey = '';
+function renderMap() { const x = mapTT(); const list = $('stopList');
+  if (!window.L) { list.innerHTML = '<p class="note" style="padding:10px">The map needs the internet (OpenStreetMap). Open TT from GitHub Pages or the installed app.</p>'; return; }
+  ensureMap(); routeLayer.clearLayers(); if (!x) { list.innerHTML = '<p class="note" style="padding:10px">Open a timetable first.</p>'; return; }
+  const tt = x.tt, pts = routePts(tt), n = pts.length;
+  list.innerHTML = `<table><tbody>${pts.map((p, k) => `<tr class="${p.tp ? 'tp' : ''}" data-k="${k}"><td>${k + 1}</td><td>${esc(p.name)}<br><span class="note">${esc(p.atco)} · stage ${esc(p.stage)}</span></td>
+    <td><label title="Timing point"><input type="checkbox" data-tp="${k}" ${p.tp ? 'checked' : ''}> TP</label></td><td>${k && k < n - 1 ? `<button class="x" data-rm="${k}" title="Remove from route" aria-label="Remove ${esc(p.name)}">×</button>` : ''}</td></tr>`).join('')}</tbody></table>
+    <p class="note" style="padding:6px">${n} stops. Click a grey NaPTAN stop on the map to add it to the route.</p>`;
+  const line = pts.map(p => p.ll);
+  const drawLine = ll => L.polyline(ll, { color: OT7.dir(tt) === 'O' ? '#0d5aa7' : '#8e24aa', weight: 4, opacity: .75 }).addTo(routeLayer);
+  if ($('roadLine').checked) roadLine(line).then(ll => { { const m = mapTT(); if (m && m.tt === x.tt) drawLine(ll || line); } }); else drawLine(line);
+  pts.forEach((p, k) => { const m = L.circleMarker(p.ll, { radius: p.tp ? 8 : 5, color: '#fff', weight: 2, fillColor: k === 0 || k === n - 1 ? '#1e7d3a' : p.tp ? '#e65100' : '#0d5aa7', fillOpacity: 1 }).addTo(routeLayer);
+    m.bindTooltip(`${k + 1}. ${p.name}`); m.bindPopup(() => stopPopup(x, k)); p.marker = m; });
+  const fk = x.name + n; if (fitKey !== fk) { fitKey = fk; map.fitBounds(L.latLngBounds(line).pad(0.08)); }
+  list.onclick = e => { const tp = e.target.dataset.tp, rm = e.target.dataset.rm;
+    if (tp != null) return change(x.i, 'timing point', t => OT7.setTiming(t, +tp, e.target.checked));
+    if (rm != null) { if (confirm(`Remove ${pts[+rm].name} from the ${dirName(tt).toLowerCase()} route? Its time is dropped from every trip.`)) change(x.i, 'remove stop', t => OT7.removeStop(t, +rm)); return; }
+    const tr = e.target.closest('tr[data-k]'); if (tr) { const p = pts[+tr.dataset.k]; map.setView(p.ll, Math.max(map.getZoom(), 16)); p.marker.openPopup(); } };
+  drawNap(); }
+function stopPopup(x, k) { const tt = x.tt, p = OT7.stopInfo(tt, tt.stops[k]), n = tt.stops.length; const d = document.createElement('div');
+  d.innerHTML = `<b>${k + 1}. ${esc(p.name)}</b><br>${esc(p.atco)} · code ${esc(p.code)} · stage ${esc(p.stage)}<br>${p.tp ? 'Timing point' : 'Not a timing point'}<br>
+    <button class="btn" data-a="tp">${p.tp ? 'Not a timing point' : 'Make timing point'}</button> ${k && k < n - 1 ? '<button class="btn danger" data-a="rm">Remove from route</button>' : ''}`;
+  d.onclick = e => { const a = e.target.dataset.a; if (a === 'tp') change(x.i, 'timing point', t => OT7.setTiming(t, k, !p.tp));
+    if (a === 'rm') change(x.i, 'remove stop', t => OT7.removeStop(t, k)); };
+  return d; }
+$('mapDir').onchange = () => { fitKey = ''; renderMap(); }; $('roadLine').onchange = renderMap;
+// a line along the roads from the free OSRM router (falls back to straight lines)
+async function roadLine(ll) { const key = ll.map(p => p.map(v => v.toFixed(5)).join(',')).join(';'); if (roadCache.has(key)) return roadCache.get(key);
+  try { const out = []; for (let i = 0; i < ll.length - 1; i += 24) { const part = ll.slice(i, i + 25);
+      const url = 'https://router.project-osrm.org/route/v1/driving/' + part.map(p => p[1].toFixed(6) + ',' + p[0].toFixed(6)).join(';') + '?overview=full&geometries=geojson';
+      const r = await fetch(url); const j = await r.json(); if (!j.routes || !j.routes[0]) throw new Error('no route'); out.push(...j.routes[0].geometry.coordinates.map(c => [c[1], c[0]])); }
+    roadCache.set(key, out); return out; } catch (e) { status('Could not get the road line (OSRM); showing straight lines.', true); return null; } }
+
+// ---------- NaPTAN bus stops ----------
+function parseCsv(text) { const rows = []; let row = [], cur = '', qd = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (qd) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else qd = false; } else cur += c; }
+    else if (c === '"') qd = true; else if (c === ',') { row.push(cur); cur = ''; } else if (c === '\n') { row.push(cur.replace(/\r$/, '')); rows.push(row); row = []; cur = ''; } else cur += c; }
+  if (cur || row.length) { row.push(cur); rows.push(row); } return rows; }
+function napFromCsv(text) { const rows = parseCsv(text); const h = rows.shift().map(s => s.trim()); const ix = k => h.indexOf(k);
+  const iA = ix('ATCOCode'), iN = ix('CommonName'), iI = ix('Indicator'), iS = ix('Street'), iE = ix('Easting'), iNo = ix('Northing'), iLa = ix('Latitude'), iLo = ix('Longitude'), iT = ix('StopType'), iSt = ix('Status'), iC = ix('NaptanCode');
+  if (iA < 0 || iN < 0) throw new Error('This is not a NaPTAN stops CSV (no ATCOCode / CommonName columns).');
+  return rows.filter(r => r[iA] && (iT < 0 || /^BC[TSQE]$/.test(r[iT])) && (iSt < 0 || !/inactive|del/i.test(r[iSt]))).map(r => {
+    const e = +r[iE], n = +r[iNo]; let la = +r[iLa], lo = +r[iLo]; if (!(la && lo) && e && n) [la, lo] = osgbToLatLon(e, n);
+    return { atco: r[iA], name: r[iN], ind: iI >= 0 ? r[iI] : '', street: iS >= 0 ? r[iS] : '', code: iC >= 0 ? r[iC] : '', e, n, ll: [la, lo] }; }).filter(s => s.ll[0] && s.ll[1]); }
+async function loadNap(area) { area = area.trim() || '430'; $('napNote').textContent = 'Loading…';
+  const cached = await store.get('nap-' + area); if (cached && cached.length) { addNap(cached); napArea = area; $('napNote').textContent = `${nap.length} stops (area ${area}, saved ${cached.when || ''})`; drawNap(); return; }
+  try { const r = await fetch(`https://naptan.api.dft.gov.uk/v1/access-nodes?atcoAreaCodes=${encodeURIComponent(area)}&dataFormat=csv`); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const got = napFromCsv(await r.text()); addNap(got); napArea = area; got.when = new Date().toLocaleDateString('en-GB'); await store.set('nap-' + area, got); 
+    $('napNote').textContent = `${nap.length} stops loaded (area ${area}). Zoom in to see them.`; drawNap(); }
+  catch (e) { $('napNote').textContent = 'NaPTAN does not allow downloads from a web page; bus stops come from OpenStreetMap instead (zoom in). A NaPTAN CSV can still be imported.'; } }
+$('napLoad').onclick = () => loadNap($('napArea').value);
+// bus stops from OpenStreetMap (Overpass): they carry the NaPTAN ATCO codes; loaded for the part of the map you look at
+let osmBoxes = [], osmBusy = false, osmTimer = null;
+const napIdx = new Set();
+function addNap(list) { let n = 0; for (const st of list) { const k = st.atco || st.osm; if (napIdx.has(k)) continue; napIdx.add(k); nap.push(st); n++; } return n; }
+function osmStops() { clearTimeout(osmTimer); osmTimer = setTimeout(async () => {
+  if (!map || map.getZoom() < 15 || osmBusy) return; const b = map.getBounds();
+  if (osmBoxes.some(x => x.contains(b))) return; const box = b.pad(0.6); osmBusy = true; $('napNote').textContent = 'Loading bus stops (OpenStreetMap)…';
+  const qy = `[out:json][timeout:25];(node["highway"="bus_stop"](${box.getSouth()},${box.getWest()},${box.getNorth()},${box.getEast()});node["public_transport"="platform"]["bus"="yes"](${box.getSouth()},${box.getWest()},${box.getNorth()},${box.getEast()}););out body;`;
+  for (const host of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+    try { const r = await fetch(host, { method: 'POST', body: 'data=' + encodeURIComponent(qy), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); const list = j.elements.map(el => { const t = el.tags || {}; const [e, n] = latLonToOsgb(el.lat, el.lon);
+        return { atco: t['naptan:AtcoCode'] || '', osm: 'osm' + el.id, name: t['naptan:CommonName'] || t.name || 'Bus stop', ind: t['naptan:Indicator'] || t.local_ref || '', street: t['naptan:Street'] || t['addr:street'] || '', code: t['naptan:NaptanCode'] || '', e, n, ll: [el.lat, el.lon] }; });
+      const added = addNap(list); osmBoxes.push(box); osmBusy = false; store.set('nap-osm', nap.filter(x => x.osm)); drawNap(); return; }
+    catch (e) { /* try the next server */ } }
+  osmBusy = false; $('napNote').textContent = 'Could not load bus stops from OpenStreetMap. Right-click the map to add a stop by hand.'; }, 500); }
+// a stop that is not in the data (new stop): right-click on the map
+function customStop(ll) { const x = mapTT(); if (!x) return; const [e, n] = latLonToOsgb(ll.lat, ll.lng);
+  napPopupAt({ atco: '', name: '', ind: '', street: '', code: '', e, n, ll: [ll.lat, ll.lng], custom: true }); }
+function napPopupAt(st) { L.popup().setLatLng(st.ll).setContent(napPopup(st)).openOn(map); }
+$('napFileBtn').onclick = () => $('napFile').click();
+$('napFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const got = napFromCsv(await f.text()); addNap(got); napArea = $('napArea').value.trim(); await store.set('nap-' + napArea, got); $('napNote').textContent = `${got.length} stops imported.`; drawNap(); }
+  catch (err) { $('napNote').textContent = err.message; } };
+function drawNap() { if (!map || !napLayer) return; napLayer.clearLayers(); const x = mapTT(); if (!x) return;
+  if (map.getZoom() < 15) { $('napNote').textContent = 'Zoom in to see bus stops you can add'; return; }
+  const b = map.getBounds(); const on = new Set(x.tt.stops.map(s => OT7.stopInfo(x.tt, s).atco).filter(Boolean)); let n = 0;
+  for (const s of nap) { if (n > 700) break; if (on.has(s.atco) || !b.contains(s.ll)) continue; n++;
+    L.circleMarker(s.ll, { radius: 5, color: '#555', weight: 1, fillColor: '#bbb', fillOpacity: .9 }).addTo(napLayer).bindTooltip(`${s.name} ${s.ind}`).bindPopup(() => napPopup(s)); }
+  $('napNote').textContent = `${n} bus stops here · click a grey stop to add it · right-click the map for a stop that is not there`; }
+// best place on the route for a new stop: where it adds the shortest detour
+function bestSlot(tt, s) { const pts = tt.stops.map(st => OT7.stopInfo(tt, st)); let best = 1, bc = Infinity, br = .5;
+  const d = (a, b) => Math.hypot(a.e - b.e, a.n - b.n);
+  for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], b = pts[k]; const c = d(a, s) + d(s, b) - d(a, b); if (c < bc) { bc = c; best = k; br = d(a, s) / ((d(a, s) + d(s, b)) || 1); } }
+  return { k: best, r: br }; }
+function napPopup(s) { const x = mapTT(); const tt = x.tt; const d = document.createElement('div'); const sl = bestSlot(tt, s); const pts = tt.stops.map(st => OT7.stopInfo(tt, st));
+  d.innerHTML = s.custom ? `<b>New stop here</b><br><label>Name <input class="cs_n" maxlength="40" placeholder="e.g. Grange Rd / Bearwood Rd"></label><br><label>ATCO code <input class="cs_a" placeholder="optional"></label><br>`
+    : `<b>${esc(s.name)}</b> ${esc(s.ind)}<br>${esc(s.street)}<br>${esc(s.atco || 'no ATCO code in the map data')}<br>`;
+  d.innerHTML += `
+<label>Add after <select>${pts.slice(0, -1).map((p, k) => `<option value="${k + 1}" ${k + 1 === sl.k ? 'selected' : ''}>${k + 1}. ${esc(p.name)}</option>`).join('')}</select></label><br>
+    <button class="btn primary">Add to ${dirName(tt).toLowerCase()} route</button>`;
+  d.querySelector('button').onclick = () => { if (s.custom) { s.name = d.querySelector('.cs_n').value.trim(); s.atco = d.querySelector('.cs_a').value.trim(); if (!s.name) return status('Give the new stop a name.', true); }
+    const k = +d.querySelector('select').value; const a = pts[k - 1], b = pts[k]; const da = Math.hypot(a.e - s.e, a.n - s.n), db = Math.hypot(b.e - s.e, b.n - s.n);
+    const name = s.ind ? `${s.name} ${s.ind}`.slice(0, 40) : s.name; const code = s.code || (s.atco.length > 8 ? s.atco.slice(3, 11) : s.atco);
+    if (change(x.i, 'add stop', t => OT7.insertStop(t, k, { name, code, e: s.e, n: s.n, atco: s.atco }, da / ((da + db) || 1)))) { map.closePopup(); status(`${name} added after ${a.name} (stop ${k + 1}). Its times are between the stops either side. It is not a timing point: untick "Timing points only" on the Timetable to see it.`); } };
+  return d; }
+
+// ---------- start ----------
+(async () => { const saved = await store.get('open'); if (saved && saved.length) { saved.forEach(r => { try { addText(r.name, r.text, r.dirty); } catch (e) {} }); groupKey = tts.length ? keyOf(tts[0].tt) : ''; }
+  for (const k of ['nap-430', 'nap-osm']) { const n = await store.get(k); if (n && n.length) addNap(n); }
+  renderAll(); })();
+window.TT = { get tts() { return tts; }, OT7, osgbToLatLon, latLonToOsgb, bestSlot, openText: (name, text) => { addText(name, text); groupKey = keyOf(tts[tts.length - 1].tt); renderAll(); } };
+
+</script>
+</body>
+</html>
