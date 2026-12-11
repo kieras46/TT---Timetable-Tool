@@ -62,6 +62,8 @@ dialog h3{margin:0 0 10px} dialog .g{display:grid;grid-template-columns:170px 1f
 #tEdit .te-r{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:7px} #tEdit .te-r .btn{padding:3px 8px}
 #tEdit #te_v{width:80px;font:600 16px var(--mono);text-align:center} #tEdit .te-q{font-weight:600;margin:4px 0 6px;border-top:1px solid var(--line);padding-top:8px}
 #tEdit .te-b{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wp{background:#fff;border:3px solid #e65100;border-radius:3px;box-shadow:0 1px 4px #0006;cursor:move}
+#map.wpmode{cursor:crosshair} #map.wpmode .leaflet-container,#map.wpmode.leaflet-container{cursor:crosshair}
 </style>
 </head>
 <body>
@@ -93,6 +95,7 @@ dialog h3{margin:0 0 10px} dialog .g{display:grid;grid-template-columns:170px 1f
     <div class="bar">
       <label>Direction <select id="mapDir"></select></label>
       <label><input type="checkbox" id="roadLine"> Follow roads</label>
+      <button class="btn" id="wpBtn" title="Click the map to add points the route line must pass through">Add waypoints</button><button class="btn" id="wpClear" disabled>Clear waypoints</button>
       <span class="sp"></span>
       <label>NaPTAN area <input type="text" id="napArea" value="430" style="width:60px"></label>
       <button class="btn" id="napLoad">Load bus stops</button>
@@ -532,7 +535,7 @@ const roadCache = new Map();
 function ensureMap() { if (map || !window.L) return !!map;
   map = L.map('map', { zoomControl: true }).setView([52.52, -1.99], 12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
-  routeLayer = L.layerGroup().addTo(map); napLayer = L.layerGroup().addTo(map); map.on('moveend', () => { drawNap(); osmStops(); }); map.on('contextmenu', e => customStop(e.latlng)); return true; }
+  routeLayer = L.layerGroup().addTo(map); napLayer = L.layerGroup().addTo(map); map.on('moveend', () => { drawNap(); osmStops(); }); map.on('contextmenu', e => customStop(e.latlng)); map.on('click', e => { if (wpMode) addWaypoint(e.latlng); }); return true; }
 const mapTT = () => { const i = +$('mapDir').value; return tts[i] ? { ...tts[i], i } : null; };
 function routePts(tt) { return tt.stops.map(s => { const i = OT7.stopInfo(tt, s); return { ...i, ll: osgbToLatLon(i.e, i.n) }; }); }
 let fitKey = '';
@@ -543,10 +546,11 @@ function renderMap() { const x = mapTT(); const list = $('stopList');
   list.innerHTML = `<table><tbody>${pts.map((p, k) => `<tr class="${p.tp ? 'tp' : ''}" data-k="${k}"><td>${k + 1}</td><td>${esc(p.name)}<br><span class="note">${esc(p.atco)} · stage ${esc(p.stage)}</span></td>
     <td><label title="Timing point"><input type="checkbox" data-tp="${k}" ${p.tp ? 'checked' : ''}> TP</label></td><td>${k && k < n - 1 ? `<button class="x" data-rm="${k}" title="Remove from route" aria-label="Remove ${esc(p.name)}">×</button>` : ''}</td></tr>`).join('')}</tbody></table>
     <p class="note" style="padding:6px">${n} stops. Click a grey NaPTAN stop on the map to add it to the route.</p>`;
-  const line = pts.map(p => p.ll);
+  const line = pts.map(p => p.ll); const path = wpPath(tt, pts);
   const drawLine = ll => L.polyline(ll, { color: OT7.dir(tt) === 'O' ? '#0d5aa7' : '#8e24aa', weight: 4, opacity: .75 }).addTo(routeLayer);
-  if ($('roadLine').checked) roadLine(line).then(ll => { { const m = mapTT(); if (m && m.tt === x.tt) drawLine(ll || line); } }); else drawLine(line);
-  pts.forEach((p, k) => { const m = L.circleMarker(p.ll, { radius: p.tp ? 8 : 5, color: '#fff', weight: 2, fillColor: k === 0 || k === n - 1 ? '#1e7d3a' : p.tp ? '#e65100' : '#0d5aa7', fillOpacity: 1 }).addTo(routeLayer);
+  if ($('roadLine').checked) roadLine(path).then(ll => { { const m = mapTT(); if (m && m.tt === x.tt) drawLine(ll || path); } }); else drawLine(path);
+  drawWaypoints(x, pts);
+  pts.forEach((p, k) => { const m = L.circleMarker(p.ll, { radius: p.tp ? 8 : 5, color: '#fff', weight: 2, fillColor: k === 0 || k === n - 1 ? '#1e7d3a' : p.tp ? '#e65100' : '#0d5aa7', fillOpacity: 1, bubblingMouseEvents: false }).addTo(routeLayer);
     m.bindTooltip(`${k + 1}. ${p.name}`); m.bindPopup(() => stopPopup(x, k)); p.marker = m; });
   const fk = x.name + n; if (fitKey !== fk) { fitKey = fk; map.fitBounds(L.latLngBounds(line).pad(0.08)); }
   list.onclick = e => { const tp = e.target.dataset.tp, rm = e.target.dataset.rm;
@@ -561,6 +565,29 @@ function stopPopup(x, k) { const tt = x.tt, p = OT7.stopInfo(tt, tt.stops[k]), n
     if (a === 'rm') change(x.i, 'remove stop', t => OT7.removeStop(t, k)); };
   return d; }
 $('mapDir').onchange = () => { fitKey = ''; renderMap(); }; $('roadLine').onchange = renderMap;
+
+// ---------- waypoints: points the route line must pass between two stops (kept in this browser, not in the .OT7) ----------
+let wps = {}, wpMode = false;
+const wpKey = tt => keyOf(tt) + ' | ' + OT7.dir(tt);
+const secKey = (pts, k) => (pts[k].atco || 'n' + pts[k].name) + '>' + (pts[k + 1].atco || 'n' + pts[k + 1].name);
+const wpOf = tt => wps[wpKey(tt)] || (wps[wpKey(tt)] = {});
+const saveWps = () => store.set('wps', wps);
+function wpPath(tt, pts) { const w = wpOf(tt); const out = []; pts.forEach((p, k) => { out.push(p.ll); if (k < pts.length - 1) (w[secKey(pts, k)] || []).forEach(ll => out.push(ll)); }); return out; }
+function addWaypoint(ll) { const x = mapTT(); if (!x) return; const tt = x.tt, pts = routePts(tt), w = wpOf(tt); const P = [ll.lat, ll.lng];
+  const c = Math.cos(ll.lat * Math.PI / 180), d = (a, b) => Math.hypot((a[0] - b[0]), (a[1] - b[1]) * c);
+  let best = null; for (let k = 0; k < pts.length - 1; k++) { const sk = secKey(pts, k), seq = [pts[k].ll, ...(w[sk] || []), pts[k + 1].ll];
+    for (let j = 0; j < seq.length - 1; j++) { const cost = d(seq[j], P) + d(P, seq[j + 1]) - d(seq[j], seq[j + 1]); if (!best || cost < best.cost) best = { cost, sk, j }; } }
+  if (!best) return; (w[best.sk] = w[best.sk] || []).splice(best.j, 0, P); saveWps(); renderMap(); status('Waypoint added. Drag it to move it; click it to remove it.'); }
+function drawWaypoints(x, pts) { const w = wpOf(x.tt); let n = 0;
+  for (let k = 0; k < pts.length - 1; k++) { const sk = secKey(pts, k); (w[sk] || []).forEach((ll, j) => { n++;
+    const m = L.marker(ll, { draggable: true, icon: L.divIcon({ className: 'wp', iconSize: [14, 14] }), title: `Waypoint between ${pts[k].name} and ${pts[k + 1].name}` }).addTo(routeLayer);
+    m.on('dragend', () => { const p = m.getLatLng(); w[sk][j] = [p.lat, p.lng]; saveWps(); renderMap(); });
+    m.bindPopup(() => { const d = document.createElement('div'); d.innerHTML = `<b>Waypoint</b><br>between ${esc(pts[k].name)} and ${esc(pts[k + 1].name)}<br><button class="btn danger">Remove waypoint</button>`;
+      d.querySelector('button').onclick = () => { w[sk].splice(j, 1); if (!w[sk].length) delete w[sk]; saveWps(); map.closePopup(); renderMap(); }; return d; }); }); }
+  $('wpClear').disabled = !n; $('wpClear').textContent = n ? `Clear waypoints (${n})` : 'Clear waypoints'; }
+$('wpBtn').onclick = () => { wpMode = !wpMode; $('wpBtn').classList.toggle('primary', wpMode); $('wpBtn').textContent = wpMode ? 'Adding waypoints: click the map (click here to stop)' : 'Add waypoints';
+  document.getElementById('map').classList.toggle('wpmode', wpMode); if (wpMode && !$('roadLine').checked) { $('roadLine').checked = true; renderMap(); } };
+$('wpClear').onclick = () => { const x = mapTT(); if (!x || !confirm('Remove all waypoints of this direction?')) return; delete wps[wpKey(x.tt)]; saveWps(); renderMap(); };
 // a line along the roads from the free OSRM router (falls back to straight lines)
 async function roadLine(ll) { const key = ll.map(p => p.map(v => v.toFixed(5)).join(',')).join(';'); if (roadCache.has(key)) return roadCache.get(key);
   try { const out = []; for (let i = 0; i < ll.length - 1; i += 24) { const part = ll.slice(i, i + 25);
@@ -614,7 +641,7 @@ function drawNap() { if (!map || !napLayer) return; napLayer.clearLayers(); cons
   if (map.getZoom() < 15) { $('napNote').textContent = 'Zoom in to see bus stops you can add'; return; }
   const b = map.getBounds(); const on = new Set(x.tt.stops.map(s => OT7.stopInfo(x.tt, s).atco).filter(Boolean)); let n = 0;
   for (const s of nap) { if (n > 700) break; if (on.has(s.atco) || !b.contains(s.ll)) continue; n++;
-    L.circleMarker(s.ll, { radius: 5, color: '#555', weight: 1, fillColor: '#bbb', fillOpacity: .9 }).addTo(napLayer).bindTooltip(`${s.name} ${s.ind}`).bindPopup(() => napPopup(s)); }
+    L.circleMarker(s.ll, { radius: 5, color: '#555', weight: 1, fillColor: '#bbb', fillOpacity: .9, bubblingMouseEvents: false }).addTo(napLayer).bindTooltip(`${s.name} ${s.ind}`).bindPopup(() => napPopup(s)); }
   $('napNote').textContent = `${n} bus stops here · click a grey stop to add it · right-click the map for a stop that is not there`; }
 // best place on the route for a new stop: where it adds the shortest detour
 function bestSlot(tt, s) { const pts = tt.stops.map(st => OT7.stopInfo(tt, st)); let best = 1, bc = Infinity, br = .5;
@@ -635,6 +662,7 @@ function napPopup(s) { const x = mapTT(); const tt = x.tt; const d = document.cr
 
 // ---------- start ----------
 (async () => { const saved = await store.get('open'); if (saved && saved.length) { saved.forEach(r => { try { addText(r.name, r.text, r.dirty); } catch (e) {} }); groupKey = tts.length ? keyOf(tts[0].tt) : ''; }
+  wps = (await store.get('wps')) || {};
   for (const k of ['nap-430', 'nap-osm']) { const n = await store.get(k); if (n && n.length) addNap(n); }
   renderAll(); })();
 window.TT = { get tts() { return tts; }, OT7, osgbToLatLon, latLonToOsgb, bestSlot, openText: (name, text) => { addText(name, text); groupKey = keyOf(tts[tts.length - 1].tt); renderAll(); } };
