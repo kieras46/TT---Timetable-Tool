@@ -57,6 +57,11 @@ dialog{border:1px solid var(--line);border-radius:10px;padding:16px 18px;max-wid
 dialog h3{margin:0 0 10px} dialog .g{display:grid;grid-template-columns:170px 1fr;gap:7px 10px;align-items:center} dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 #status{font-size:12.5px;color:var(--muted);padding:4px 14px 8px} #status.err{color:var(--red)}
 .leaflet-popup-content{font-size:12.5px} .leaflet-popup-content .btn{padding:3px 8px;margin-top:6px}
+#tEdit{position:absolute;z-index:1000;width:430px;background:#fff;border:1px solid var(--blue);border-radius:9px;box-shadow:0 8px 28px #0d2a5040;padding:10px 12px;font-size:13px}
+#tEdit .te-h{display:flex;align-items:center;gap:6px;margin-bottom:8px} #tEdit .te-x{margin-left:auto;border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}
+#tEdit .te-r{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:7px} #tEdit .te-r .btn{padding:3px 8px}
+#tEdit #te_v{width:80px;font:600 16px var(--mono);text-align:center} #tEdit .te-q{font-weight:600;margin:4px 0 6px;border-top:1px solid var(--line);padding-top:8px}
+#tEdit .te-b{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 </style>
 </head>
 <body>
@@ -362,16 +367,57 @@ function renderGrid() {
         return `<td class="t ${isSel(t) ? 'sel' : ''} ${m == null ? 'off' : m !== exp[t][k] ? 'am' : ''}" ${m != null && m !== exp[t][k] ? `title="Amended: band gives ${hhmm(exp[t][k])}"` : ''} data-t="${t}" data-k="${k}">${m == null ? '·' : hhmm(m)}</td>`; }).join('')}</tr>`; });
     html += '</table>'; }
   el.innerHTML = html;
-  const tot = g.reduce((s, x) => s + x.tt.trips.length, 0); $('gridNote').textContent = `${tot} trips · bold red = time amended by hand (differs from the time band) · double-click a time to change it`;
+  const tot = g.reduce((s, x) => s + x.tt.trips.length, 0); $('gridNote').textContent = `${tot} trips · bold red = time amended by hand (differs from the time band) · click a time to change it`;
   renderTripBar();
 }
-$('grid').addEventListener('click', e => { const c = e.target.closest('[data-t]'); if (!c) return; const tb = c.closest('table'); sel = { i: +tb.dataset.i, t: +c.dataset.t }; renderGrid(); });
-$('grid').addEventListener('dblclick', e => { const c = e.target.closest('td.t'); if (!c) return; const i = +c.closest('table').dataset.i, t = +c.dataset.t, k = +c.dataset.k;
-  const old = c.textContent === '·' ? '' : c.textContent; c.innerHTML = `<input value="${old}" aria-label="Time">`; const inp = c.firstChild; inp.focus(); inp.select();
-  const done = ok => { if (!ok) return renderGrid(); const v = inp.value.trim().replace(':', '');
-    if (v === old) return renderGrid(); if (v && !/^\d{3,4}$/.test(v)) { status('Write the time as hhmm, e.g. 0745', true); return renderGrid(); }
-    change(i, 'time', tt => { tt.trips[t].times[k][0] = v ? OT7.tTok(tt, tMin(v.padStart(4, '0'))) : '""'; }); };
-  inp.onkeydown = ev => { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); }; inp.onblur = () => done(true); });
+$('grid').addEventListener('click', e => { const c = e.target.closest('[data-t]'); if (!c || e.target.closest('#tEdit')) return; const tb = c.closest('table'); sel = { i: +tb.dataset.i, t: +c.dataset.t }; renderGrid();
+  if (c.matches('td.t')) { const cell = $('grid').querySelector(`table[data-i="${sel.i}"] td.t[data-t="${sel.t}"][data-k="${c.dataset.k}"]`); if (cell) openTimeEdit(cell, sel.i, sel.t, +c.dataset.k); } });
+// ---------- time editor: new time, or +/- minutes, then how to apply it ----------
+function openTimeEdit(cell, i, t, k) { closeTimeEdit(); const tt = tts[i].tt, tr = tt.trips[t], sp = OT7.span(tr), old = sp.ts[k];
+  const name = uq(tt.stops[k][0]); const first = k === sp.a;
+  const d = document.createElement('div'); d.id = 'tEdit';
+  d.innerHTML = `<div class="te-h"><span><b>${esc(name)}</b><br><span class="note">${dirName(tt)} trip ${t + 1} · journey ${esc(OT7.field(tr, 'jny'))}</span></span><button class="te-x" aria-label="Close">×</button></div>
+    <div class="te-r"><label>New time <input id="te_v" value="${old == null ? '' : hhmm(old)}" autocomplete="off"></label><span class="note">or +10, -2</span></div>
+    <div class="te-r">${[-10, -1, 1, 5, 10, 60].map(m => `<button class="btn" data-add="${m}">${m > 0 ? '+' : '−'}${Math.abs(m) === 60 ? '1 h' : Math.abs(m) + ' min'}</button>`).join('')}</div>
+    <div class="te-r" id="te_new"></div>
+    <div class="te-q">Retime? <span class="note">(Enter = blue button)</span></div>
+    <div class="te-b">
+      <button class="btn" data-ap="one" title="Change only this stop; the other times stay">Only this time</button>
+      ${first ? '' : '<button class="btn" data-ap="rest" title="Move this stop and every later stop by the same minutes">Move rest of trip</button>'}
+      <button class="btn" data-ap="all" title="Move every time of the trip by the same minutes">Move whole trip</button>
+      <button class="btn primary" data-ap="band" title="${first ? 'New departure; all times from the time band' : 'This time as entered; later stops from the time band'}">${first ? 'Retime trip from bands' : 'Retime rest from bands'}</button>
+    </div>`;
+  document.body.appendChild(d); const r = cell.getBoundingClientRect(); const w = 430;
+  d.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + window.scrollX - 40)) + 'px'; d.style.top = (r.bottom + window.scrollY + 4) + 'px';
+  if (r.bottom + 260 > window.innerHeight) d.style.top = Math.max(8, r.top + window.scrollY - 264) + 'px';
+  const inp = d.querySelector('#te_v'); inp.focus(); inp.select();
+  const val = () => { const v = inp.value.trim().replace(':', ''); if (/^[+-]\d{1,3}$/.test(v)) return old == null ? null : old + parseInt(v, 10);
+    if (/^\d{3,4}$/.test(v)) { const m = tMin(v.padStart(4, '0')); return m < (old == null ? 0 : old) - 720 ? m + 1440 : m; } return null; };
+  const show = () => { const v = val(); d.querySelector('#te_new').innerHTML = v == null ? '<span class="note">Write hhmm (e.g. 0745) or minutes to add (+10, -2)</span>'
+    : `<span>${old == null ? 'not served' : hhmm(old)} → <b>${hhmm(v)}</b>${old != null ? ` (${v - old >= 0 ? '+' : ''}${v - old} min)` : ''}</span>`; };
+  inp.oninput = show; show();
+  d.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return;
+    if (b.classList.contains('te-x')) return closeTimeEdit();
+    if (b.dataset.add) { const cur = val() ?? old ?? 0; inp.value = hhmm(cur + +b.dataset.add); show(); inp.focus(); return; }
+    if (b.dataset.ap) applyTime(i, t, k, val(), b.dataset.ap); });
+  inp.onkeydown = ev => { if (ev.key === 'Escape') closeTimeEdit(); if (ev.key === 'Enter') applyTime(i, t, k, val(), ev.shiftKey ? 'one' : 'band'); };
+  setTimeout(() => document.addEventListener('mousedown', outside), 0); }
+function outside(ev) { if (!ev.target.closest('#tEdit')) closeTimeEdit(); }
+function closeTimeEdit() { const d = $('tEdit'); if (d) d.remove(); document.removeEventListener('mousedown', outside); }
+function applyTime(i, t, k, v, how) { if (v == null) return status('Write the time as hhmm (e.g. 0745) or minutes to add (+10).', true);
+  const tt0 = tts[i].tt, tr0 = tt0.trips[t], sp0 = OT7.span(tr0), old = sp0.ts[k], dm = old == null ? 0 : v - old;
+  if (how !== 'one' && old == null) how = 'one';
+  const label = { one: 'time', rest: 'move rest of trip', all: 'move trip', band: 'retime from bands' }[how];
+  closeTimeEdit();
+  change(i, label, tt => { const tr = tt.trips[t], { a, z, ts } = OT7.span(tr);
+    const put = (s, m) => { tr.times[s][0] = OT7.tTok(tt, m); };
+    if (how === 'one') put(k, v);
+    else if (how === 'all') ts.forEach((m, s) => { if (m != null) put(s, m + dm); });
+    else if (how === 'rest') ts.forEach((m, s) => { if (m != null && s >= k) put(s, m + dm); });
+    else if (how === 'band') { if (k === a) OT7.retime(tt, tr, v); else { const bt = OT7.bandTimes(tt, tr); // band from the trip's start; later stops keep band gaps from this stop
+        ts.forEach((m, s) => { if (m != null && s >= k) put(s, v + (bt[s] - bt[k])); }); } }
+    OT7.sortTrips(tt); sel = { i, t: tt.trips.indexOf(tr) }; });
+  status(`${label[0].toUpperCase() + label.slice(1)}: ${old == null ? '' : hhmm(old) + ' → '}${hhmm(v)}.`); }
 ['tpOnly', 'showO', 'showI'].forEach(id => $(id).onchange = renderGrid);
 
 function renderTripBar() { const b = $('tripBar'); const x = sel && tts[sel.i]; const tr = x && x.tt.trips[sel.t]; if (!tr) { b.hidden = true; return; }
@@ -461,14 +507,33 @@ function osgbToLatLon(E, N) {
   let la = Math.atan2(z2, p * (1 - e22)), prev; do { prev = la; const nu2 = a2 / Math.sqrt(1 - e22 * Math.sin(la) ** 2); la = Math.atan2(z2 + e22 * nu2 * Math.sin(la), p); } while (Math.abs(la - prev) > 1e-12);
   return [la * 180 / Math.PI, Math.atan2(y2, x2) * 180 / Math.PI]; }
 
+// WGS84 → OSGB36 grid (for stops taken from OpenStreetMap)
+function latLonToOsgb(lat, lon) {
+  const r = Math.PI / 180, a1 = 6378137, b1 = 6356752.3142, e21 = 1 - b1 * b1 / (a1 * a1); const p1 = lat * r, l1 = lon * r;
+  const nu1 = a1 / Math.sqrt(1 - e21 * Math.sin(p1) ** 2); const x = nu1 * Math.cos(p1) * Math.cos(l1), y = nu1 * Math.cos(p1) * Math.sin(l1), z = (1 - e21) * nu1 * Math.sin(p1);
+  const tx = -446.448, ty = 125.157, tz = -542.060, s = 20.4894e-6, rx = -0.1502 / 3600 * r, ry = -0.2470 / 3600 * r, rz = -0.8421 / 3600 * r;
+  const x2 = tx + (1 + s) * x - rz * y + ry * z, y2 = ty + rz * x + (1 + s) * y - rx * z, z2 = tz - ry * x + rx * y + (1 + s) * z;
+  const a = 6377563.396, b = 6356256.909, e2 = 1 - b * b / (a * a), pp = Math.sqrt(x2 * x2 + y2 * y2);
+  let phi = Math.atan2(z2, pp * (1 - e2)), prev; do { prev = phi; const nu = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2); phi = Math.atan2(z2 + e2 * nu * Math.sin(phi), pp); } while (Math.abs(phi - prev) > 1e-12);
+  const lam = Math.atan2(y2, x2);
+  const F0 = 0.9996012717, lat0 = 49 * r, lon0 = -2 * r, N0 = -100000, E0 = 400000, n = (a - b) / (a + b), n2 = n * n, n3 = n2 * n;
+  const sin = Math.sin(phi), cos = Math.cos(phi), nu = a * F0 / Math.sqrt(1 - e2 * sin * sin), rho = a * F0 * (1 - e2) / Math.pow(1 - e2 * sin * sin, 1.5), eta2 = nu / rho - 1;
+  const d = phi - lat0, sm = phi + lat0;
+  const M = b * F0 * ((1 + n + 1.25 * n2 + 1.25 * n3) * d - (3 * n + 3 * n2 + 21 / 8 * n3) * Math.sin(d) * Math.cos(sm) + (15 / 8 * n2 + 15 / 8 * n3) * Math.sin(2 * d) * Math.cos(2 * sm) - 35 / 24 * n3 * Math.sin(3 * d) * Math.cos(3 * sm));
+  const tan2 = Math.tan(phi) ** 2, tan4 = tan2 * tan2;
+  const I = M + N0, II = nu / 2 * sin * cos, III = nu / 24 * sin * cos ** 3 * (5 - tan2 + 9 * eta2), IIIA = nu / 720 * sin * cos ** 5 * (61 - 58 * tan2 + tan4);
+  const IV = nu * cos, V = nu / 6 * cos ** 3 * (nu / rho - tan2), VI = nu / 120 * cos ** 5 * (5 - 18 * tan2 + tan4 + 14 * eta2 - 58 * tan2 * eta2);
+  const dl = lam - lon0;
+  return [Math.round(E0 + IV * dl + V * dl ** 3 + VI * dl ** 5), Math.round(I + II * dl ** 2 + III * dl ** 4 + IIIA * dl ** 6)]; }
+
 // ---------- map ----------
 let map = null, routeLayer = null, napLayer = null, nap = [], napArea = '';
 const roadCache = new Map();
 function ensureMap() { if (map || !window.L) return !!map;
   map = L.map('map', { zoomControl: true }).setView([52.52, -1.99], 12);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
-  routeLayer = L.layerGroup().addTo(map); napLayer = L.layerGroup().addTo(map); map.on('moveend', drawNap); return true; }
-const mapTT = () => tts[+$('mapDir').value];
+  routeLayer = L.layerGroup().addTo(map); napLayer = L.layerGroup().addTo(map); map.on('moveend', () => { drawNap(); osmStops(); }); map.on('contextmenu', e => customStop(e.latlng)); return true; }
+const mapTT = () => { const i = +$('mapDir').value; return tts[i] ? { ...tts[i], i } : null; };
 function routePts(tt) { return tt.stops.map(s => { const i = OT7.stopInfo(tt, s); return { ...i, ll: osgbToLatLon(i.e, i.n) }; }); }
 let fitKey = '';
 function renderMap() { const x = mapTT(); const list = $('stopList');
@@ -480,7 +545,7 @@ function renderMap() { const x = mapTT(); const list = $('stopList');
     <p class="note" style="padding:6px">${n} stops. Click a grey NaPTAN stop on the map to add it to the route.</p>`;
   const line = pts.map(p => p.ll);
   const drawLine = ll => L.polyline(ll, { color: OT7.dir(tt) === 'O' ? '#0d5aa7' : '#8e24aa', weight: 4, opacity: .75 }).addTo(routeLayer);
-  if ($('roadLine').checked) roadLine(line).then(ll => { if (mapTT() === x) drawLine(ll || line); }); else drawLine(line);
+  if ($('roadLine').checked) roadLine(line).then(ll => { { const m = mapTT(); if (m && m.tt === x.tt) drawLine(ll || line); } }); else drawLine(line);
   pts.forEach((p, k) => { const m = L.circleMarker(p.ll, { radius: p.tp ? 8 : 5, color: '#fff', weight: 2, fillColor: k === 0 || k === n - 1 ? '#1e7d3a' : p.tp ? '#e65100' : '#0d5aa7', fillOpacity: 1 }).addTo(routeLayer);
     m.bindTooltip(`${k + 1}. ${p.name}`); m.bindPopup(() => stopPopup(x, k)); p.marker = m; });
   const fk = x.name + n; if (fitKey !== fk) { fitKey = fk; map.fitBounds(L.latLngBounds(line).pad(0.08)); }
@@ -516,41 +581,63 @@ function napFromCsv(text) { const rows = parseCsv(text); const h = rows.shift().
     const e = +r[iE], n = +r[iNo]; let la = +r[iLa], lo = +r[iLo]; if (!(la && lo) && e && n) [la, lo] = osgbToLatLon(e, n);
     return { atco: r[iA], name: r[iN], ind: iI >= 0 ? r[iI] : '', street: iS >= 0 ? r[iS] : '', code: iC >= 0 ? r[iC] : '', e, n, ll: [la, lo] }; }).filter(s => s.ll[0] && s.ll[1]); }
 async function loadNap(area) { area = area.trim() || '430'; $('napNote').textContent = 'Loading…';
-  const cached = await store.get('nap-' + area); if (cached && cached.length) { nap = cached; napArea = area; $('napNote').textContent = `${nap.length} stops (area ${area}, saved ${cached.when || ''})`; drawNap(); return; }
+  const cached = await store.get('nap-' + area); if (cached && cached.length) { addNap(cached); napArea = area; $('napNote').textContent = `${nap.length} stops (area ${area}, saved ${cached.when || ''})`; drawNap(); return; }
   try { const r = await fetch(`https://naptan.api.dft.gov.uk/v1/access-nodes?atcoAreaCodes=${encodeURIComponent(area)}&dataFormat=csv`); if (!r.ok) throw new Error('HTTP ' + r.status);
-    nap = napFromCsv(await r.text()); napArea = area; nap.when = new Date().toLocaleDateString('en-GB'); await store.set('nap-' + area, nap);
+    const got = napFromCsv(await r.text()); addNap(got); napArea = area; got.when = new Date().toLocaleDateString('en-GB'); await store.set('nap-' + area, got); 
     $('napNote').textContent = `${nap.length} stops loaded (area ${area}). Zoom in to see them.`; drawNap(); }
-  catch (e) { $('napNote').textContent = 'Could not download NaPTAN here (' + e.message + '). Download the CSV from the NaPTAN website and use Import NaPTAN CSV.'; } }
+  catch (e) { $('napNote').textContent = 'NaPTAN does not allow downloads from a web page; bus stops come from OpenStreetMap instead (zoom in). A NaPTAN CSV can still be imported.'; } }
 $('napLoad').onclick = () => loadNap($('napArea').value);
+// bus stops from OpenStreetMap (Overpass): they carry the NaPTAN ATCO codes; loaded for the part of the map you look at
+let osmBoxes = [], osmBusy = false, osmTimer = null;
+const napIdx = new Set();
+function addNap(list) { let n = 0; for (const st of list) { const k = st.atco || st.osm; if (napIdx.has(k)) continue; napIdx.add(k); nap.push(st); n++; } return n; }
+function osmStops() { clearTimeout(osmTimer); osmTimer = setTimeout(async () => {
+  if (!map || map.getZoom() < 15 || osmBusy) return; const b = map.getBounds();
+  if (osmBoxes.some(x => x.contains(b))) return; const box = b.pad(0.6); osmBusy = true; $('napNote').textContent = 'Loading bus stops (OpenStreetMap)…';
+  const qy = `[out:json][timeout:25];(node["highway"="bus_stop"](${box.getSouth()},${box.getWest()},${box.getNorth()},${box.getEast()});node["public_transport"="platform"]["bus"="yes"](${box.getSouth()},${box.getWest()},${box.getNorth()},${box.getEast()}););out body;`;
+  for (const host of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+    try { const r = await fetch(host, { method: 'POST', body: 'data=' + encodeURIComponent(qy), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); const list = j.elements.map(el => { const t = el.tags || {}; const [e, n] = latLonToOsgb(el.lat, el.lon);
+        return { atco: t['naptan:AtcoCode'] || '', osm: 'osm' + el.id, name: t['naptan:CommonName'] || t.name || 'Bus stop', ind: t['naptan:Indicator'] || t.local_ref || '', street: t['naptan:Street'] || t['addr:street'] || '', code: t['naptan:NaptanCode'] || '', e, n, ll: [el.lat, el.lon] }; });
+      const added = addNap(list); osmBoxes.push(box); osmBusy = false; store.set('nap-osm', nap.filter(x => x.osm)); drawNap(); return; }
+    catch (e) { /* try the next server */ } }
+  osmBusy = false; $('napNote').textContent = 'Could not load bus stops from OpenStreetMap. Right-click the map to add a stop by hand.'; }, 500); }
+// a stop that is not in the data (new stop): right-click on the map
+function customStop(ll) { const x = mapTT(); if (!x) return; const [e, n] = latLonToOsgb(ll.lat, ll.lng);
+  napPopupAt({ atco: '', name: '', ind: '', street: '', code: '', e, n, ll: [ll.lat, ll.lng], custom: true }); }
+function napPopupAt(st) { L.popup().setLatLng(st.ll).setContent(napPopup(st)).openOn(map); }
 $('napFileBtn').onclick = () => $('napFile').click();
 $('napFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try { nap = napFromCsv(await f.text()); napArea = $('napArea').value.trim(); await store.set('nap-' + napArea, nap); $('napNote').textContent = `${nap.length} stops imported.`; drawNap(); }
+  try { const got = napFromCsv(await f.text()); addNap(got); napArea = $('napArea').value.trim(); await store.set('nap-' + napArea, got); $('napNote').textContent = `${got.length} stops imported.`; drawNap(); }
   catch (err) { $('napNote').textContent = err.message; } };
-function drawNap() { if (!map || !napLayer) return; napLayer.clearLayers(); const x = mapTT(); if (!nap.length || !x) return;
-  if (map.getZoom() < 15) { $('napNote').textContent = `${nap.length} stops · zoom in to see them`; return; }
-  const b = map.getBounds(); const on = new Set(x.tt.stops.map(s => OT7.stopInfo(x.tt, s).atco)); let n = 0;
+function drawNap() { if (!map || !napLayer) return; napLayer.clearLayers(); const x = mapTT(); if (!x) return;
+  if (map.getZoom() < 15) { $('napNote').textContent = 'Zoom in to see bus stops you can add'; return; }
+  const b = map.getBounds(); const on = new Set(x.tt.stops.map(s => OT7.stopInfo(x.tt, s).atco).filter(Boolean)); let n = 0;
   for (const s of nap) { if (n > 700) break; if (on.has(s.atco) || !b.contains(s.ll)) continue; n++;
     L.circleMarker(s.ll, { radius: 5, color: '#555', weight: 1, fillColor: '#bbb', fillOpacity: .9 }).addTo(napLayer).bindTooltip(`${s.name} ${s.ind}`).bindPopup(() => napPopup(s)); }
-  $('napNote').textContent = `${nap.length} stops · ${n} shown here`; }
+  $('napNote').textContent = `${n} bus stops here · click a grey stop to add it · right-click the map for a stop that is not there`; }
 // best place on the route for a new stop: where it adds the shortest detour
 function bestSlot(tt, s) { const pts = tt.stops.map(st => OT7.stopInfo(tt, st)); let best = 1, bc = Infinity, br = .5;
   const d = (a, b) => Math.hypot(a.e - b.e, a.n - b.n);
   for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], b = pts[k]; const c = d(a, s) + d(s, b) - d(a, b); if (c < bc) { bc = c; best = k; br = d(a, s) / ((d(a, s) + d(s, b)) || 1); } }
   return { k: best, r: br }; }
 function napPopup(s) { const x = mapTT(); const tt = x.tt; const d = document.createElement('div'); const sl = bestSlot(tt, s); const pts = tt.stops.map(st => OT7.stopInfo(tt, st));
-  d.innerHTML = `<b>${esc(s.name)}</b> ${esc(s.ind)}<br>${esc(s.street)}<br>${esc(s.atco)}<br>
-    <label>Add after <select>${pts.slice(0, -1).map((p, k) => `<option value="${k + 1}" ${k + 1 === sl.k ? 'selected' : ''}>${k + 1}. ${esc(p.name)}</option>`).join('')}</select></label><br>
+  d.innerHTML = s.custom ? `<b>New stop here</b><br><label>Name <input class="cs_n" maxlength="40" placeholder="e.g. Grange Rd / Bearwood Rd"></label><br><label>ATCO code <input class="cs_a" placeholder="optional"></label><br>`
+    : `<b>${esc(s.name)}</b> ${esc(s.ind)}<br>${esc(s.street)}<br>${esc(s.atco || 'no ATCO code in the map data')}<br>`;
+  d.innerHTML += `
+<label>Add after <select>${pts.slice(0, -1).map((p, k) => `<option value="${k + 1}" ${k + 1 === sl.k ? 'selected' : ''}>${k + 1}. ${esc(p.name)}</option>`).join('')}</select></label><br>
     <button class="btn primary">Add to ${dirName(tt).toLowerCase()} route</button>`;
-  d.querySelector('button').onclick = () => { const k = +d.querySelector('select').value; const a = pts[k - 1], b = pts[k]; const da = Math.hypot(a.e - s.e, a.n - s.n), db = Math.hypot(b.e - s.e, b.n - s.n);
-    const name = s.ind ? `${s.name} ${s.ind}`.slice(0, 40) : s.name; const code = s.atco.length > 8 ? s.atco.slice(3, 11) : s.atco;
-    if (change(x.i, 'add stop', t => OT7.insertStop(t, k, { name, code, e: s.e, n: s.n, atco: s.atco }, da / ((da + db) || 1)))) { map.closePopup(); status(`${name} added after ${a.name}. Its times are between the stops either side; check the time bands.`); } };
+  d.querySelector('button').onclick = () => { if (s.custom) { s.name = d.querySelector('.cs_n').value.trim(); s.atco = d.querySelector('.cs_a').value.trim(); if (!s.name) return status('Give the new stop a name.', true); }
+    const k = +d.querySelector('select').value; const a = pts[k - 1], b = pts[k]; const da = Math.hypot(a.e - s.e, a.n - s.n), db = Math.hypot(b.e - s.e, b.n - s.n);
+    const name = s.ind ? `${s.name} ${s.ind}`.slice(0, 40) : s.name; const code = s.code || (s.atco.length > 8 ? s.atco.slice(3, 11) : s.atco);
+    if (change(x.i, 'add stop', t => OT7.insertStop(t, k, { name, code, e: s.e, n: s.n, atco: s.atco }, da / ((da + db) || 1)))) { map.closePopup(); status(`${name} added after ${a.name} (stop ${k + 1}). Its times are between the stops either side. It is not a timing point: untick "Timing points only" on the Timetable to see it.`); } };
   return d; }
 
 // ---------- start ----------
 (async () => { const saved = await store.get('open'); if (saved && saved.length) { saved.forEach(r => { try { addText(r.name, r.text, r.dirty); } catch (e) {} }); groupKey = tts.length ? keyOf(tts[0].tt) : ''; }
-  const n = await store.get('nap-430'); if (n && n.length) { nap = n; napArea = '430'; $('napNote').textContent = `${nap.length} stops saved`; }
+  for (const k of ['nap-430', 'nap-osm']) { const n = await store.get(k); if (n && n.length) addNap(n); }
   renderAll(); })();
-window.TT = { get tts() { return tts; }, OT7, osgbToLatLon, bestSlot, openText: (name, text) => { addText(name, text); groupKey = keyOf(tts[tts.length - 1].tt); renderAll(); } };
+window.TT = { get tts() { return tts; }, OT7, osgbToLatLon, latLonToOsgb, bestSlot, openText: (name, text) => { addText(name, text); groupKey = keyOf(tts[tts.length - 1].tt); renderAll(); } };
 
 </script>
 </body>
